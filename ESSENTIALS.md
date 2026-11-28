@@ -17,6 +17,8 @@ Em 28/11/2026, Ismael pediu nesta conversa que o cadastro de produtos já tivess
 
 A foto é opcional e fica no MariaDB, incluída no backup do banco. O cadastro mostra a prévia e a ficha permite trocar ou remover a foto. O servidor verifica o arquivo original (JPEG, PNG ou WebP de até 5 MB e 16 megapixels) e salva uma versão WebP com até 1.200 px por lado. O próximo passo é o aceite em DSV nas duas Issues. [ADM #27](https://github.com/ismaelsouza/amendoas-adm/issues/27)
 
+Em 28/11/2026, a pedido de Ismael, a [ADM #28](https://github.com/ismaelsouza/amendoas-adm/issues/28) aplicou o cabeçalho e os estados de Produtos a Pedidos, Estoque, Cadastros e Usuários. A navegação e a identidade visual seguem a proposta do [PR #21](https://github.com/ismaelsouza/amendoas-adm/pull/21). O Chromium conferiu as telas de 320 a 1.366 px, o foco de teclado, os perfis e o aviso de DSV com MariaDB descartável. A regressão APP–ADM também passou. O próximo passo é revisar o layout e validar em DSV.
+
 <details>
 <summary>Registro histórico de 24/11/2026</summary>
 
