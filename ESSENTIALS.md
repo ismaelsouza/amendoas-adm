@@ -13,6 +13,10 @@ O cliente está validando a primeira miniversão em HML. A rodada cobre o pedido
 
 Os novos repositórios concentram as Issues e o histórico de decisões. `awaiting-homologation` identifica as entregas publicadas que aguardam aceite. Registre resultados nas Issues correspondentes, usando dados fictícios. Em paralelo, o trabalho novo segue em `feature/*` e `develop`, com deploy automático em DSV. A primeira promoção automatizada para HML passa por `release` após o aceite funcional em DSV.
 
+Em 28/11/2026, Ismael pediu nesta conversa que o cadastro de produtos já tivesse edição e foto. Em **Produtos**, só o administrador pode editar o nome, alterar preços padrão e acrescentar apresentações. As apresentações existentes mantêm a unidade e os vínculos. Uma ficha desatualizada é recusada sem gravar. [ADM #26](https://github.com/ismaelsouza/amendoas-adm/issues/26)
+
+A foto é opcional e fica no MariaDB, incluída no backup do banco. O cadastro mostra a prévia e a ficha permite trocar ou remover a foto. O servidor verifica o arquivo original (JPEG, PNG ou WebP de até 5 MB e 16 megapixels) e salva uma versão WebP com até 1.200 px por lado. O próximo passo é o aceite em DSV nas duas Issues. [ADM #27](https://github.com/ismaelsouza/amendoas-adm/issues/27)
+
 <details>
 <summary>Registro histórico de 24/11/2026</summary>
 

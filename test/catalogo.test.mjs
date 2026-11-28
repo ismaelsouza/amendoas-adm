@@ -3,13 +3,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { createPool } from 'mariadb';
+import sharp from 'sharp';
 import { parse } from 'valibot';
-import { catalogoProdutosSchema } from '../dist/contracts/catalogo.js';
+import { cabecalhoUploadFoto, catalogoProdutosSchema, limiteFotoBytes } from '../dist/contracts/catalogo.js';
 import { createApp } from '../dist/server/app.js';
 import { initDb } from '../dist/server/db/init.js';
 import { seedPilot } from '../dist/server/db/pilot.js';
 
-test('cadastro de produto reaproveita o catálogo dos três fluxos e preserva as apresentações legadas', async (t) => {
+test('cadastro, edição e foto do produto preservam os vínculos e contratos do catálogo', async (t) => {
   const url = URL.parse(process.env.TEST_DATABASE_URL ?? '');
   assert.equal(url?.protocol, 'mariadb:');
   assert.equal(url.pathname, '/amendoas_test');
@@ -24,11 +25,17 @@ test('cadastro de produto reaproveita o catálogo dos três fluxos e preserva as
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
-  const request = (rota, { credencial, body } = {}) => fetch(base + rota, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { ...credencial, ...(body && { 'Content-Type': 'application/json' }) },
-    ...(body && { body: JSON.stringify(body) }),
-  });
+  function request(rota, { credencial, body, method = body === undefined ? 'GET' : 'POST', headers } = {}) {
+    const multipart = body instanceof FormData;
+    return fetch(base + rota, {
+      method,
+      headers: {
+        ...credencial, ...(body && !multipart && { 'Content-Type': 'application/json' }),
+        ...(multipart && { [cabecalhoUploadFoto]: '1' }), ...headers,
+      },
+      body: multipart ? body : JSON.stringify(body),
+    });
+  }
   async function login(canal, usuario) {
     const resposta = await request(`/sessao/${canal}`, { body: { login: usuario, senha } });
     assert.equal(resposta.status, 200);
@@ -48,10 +55,11 @@ test('cadastro de produto reaproveita o catálogo dos três fluxos e preserva as
     );
     legado.push(Number(insertId));
   }
-  const venda = await request('/pedidos/balcao', { credencial: admin, body: {
+  const vendaBalcao = {
     vendaId: randomUUID(), clienteId: 1, fechadoEm: new Date().toISOString(), retiradaImediata: false,
     itens: [{ apresentacaoId: legado[0], quantidade: '2', precoUnitarioCentavos: 1835 }],
-  } });
+  };
+  const venda = await request('/pedidos/balcao', { credencial: admin, body: vendaBalcao });
   assert.equal(venda.status, 201);
   const { numero } = await venda.json();
   const entrada = await request('/estoque/entradas', { credencial: estoque, body: {
@@ -61,6 +69,13 @@ test('cadastro de produto reaproveita o catálogo dos três fluxos e preserva as
   assert.equal(entrada.status, 201);
   await db.query('INSERT INTO precos_clientes (cliente_id, apresentacao_id, preco_centavos) VALUES (?, ?, ?)',
     [1, legado[0], 1700]);
+  const vendaCampo = {
+    vendaId: randomUUID(), clienteId: 1, fechadoEm: vendaBalcao.fechadoEm,
+    itens: [{ apresentacaoId: legado[0], quantidade: '3', precoUnitarioCentavos: 1700 }],
+  };
+  const vendaOffline = await request('/pedidos/campo', { credencial: vendedor, body: vendaCampo });
+  assert.equal(vendaOffline.status, 201);
+  const reciboOffline = await vendaOffline.json();
   await initDb(db);
 
   async function listar() {
@@ -108,15 +123,135 @@ test('cadastro de produto reaproveita o catálogo dos três fluxos e preserva as
   const saldo = await request(`/estoque/saldos/${apresentacaoId}`, { credencial: estoque });
   assert.equal(saldo.status, 200);
   assert.equal(Number((await saldo.json()).totalFisico), 0);
+
+  const original = migrados.find((produto) => produto.apresentacoes[0].id === legado[0]);
+  const rota = `/produtos/${original.id}`;
+  const nomeEditado = `${nome} atualizado`;
+  const novaApresentacao = { nome: `${nome} 250 g`, unidade: 'pacote', precoPadraoCentavos: 1225 };
+  const edicao = {
+    versao: original.versao, nome: nomeEditado,
+    apresentacoes: [{ id: legado[0], precoPadraoCentavos: 2150 }], novaApresentacao,
+  };
+  const editar = (body, credencial = admin) => request(rota, { method: 'PATCH', credencial, body });
+  assert.equal((await editar(edicao, estoque)).status, 403);
+  assert.equal((await editar(edicao, vendedor)).status, 403);
+  assert.equal((await editar({ ...edicao, novaApresentacao: { ...novaApresentacao, precoPadraoCentavos: -1 } })).status, 400);
+  assert.equal((await editar({
+    ...edicao, apresentacoes: [...edicao.apresentacoes, { id: legado[1], precoPadraoCentavos: 2150 }],
+  })).status, 422);
+  assert.deepEqual((await listar()).find((produto) => produto.id === original.id), original);
+  const concorrentes = await Promise.all([editar(edicao), editar(edicao)]);
+  assert.deepEqual(concorrentes.map((r) => r.status).sort(), [204, 409]);
+  const editado = (await listar()).find((produto) => produto.id === original.id);
+  assert.equal(editado.nome, nomeEditado);
+  assert.equal(editado.versao, original.versao + 1);
+  assert.equal(editado.apresentacoes.length, 2);
+  assert.deepEqual(editado.apresentacoes[0], { ...original.apresentacoes[0], precoPadraoCentavos: 2150 });
+  const [, { id: novaApresentacaoId, ...novaRegistrada }] = editado.apresentacoes;
+  assert.deepEqual(novaRegistrada, novaApresentacao);
+  assert.equal((await editar({ ...edicao, nome: 'Nome desatualizado' })).status, 409);
+  assert.deepEqual((await listar()).find((produto) => produto.id === original.id), editado);
+  const saldoNova = await request(`/estoque/saldos/${novaApresentacaoId}`, { credencial: estoque });
+  assert.equal(saldoNova.status, 200);
+  assert.equal(Number((await saldoNova.json()).totalFisico), 0);
   const saldoLegado = await request(`/estoque/saldos/${legado[0]}`, { credencial: estoque });
   assert.equal(saldoLegado.status, 200);
   assert.equal(Number((await saldoLegado.json()).totalFisico), 5);
   const cotacao = await request('/cadastros/campo/cliente?id=1', { credencial: vendedor });
   assert.equal(cotacao.status, 200);
-  assert.equal((await cotacao.json()).apresentacoes.find((item) => item.id === legado[0])?.precoNegociadoCentavos, 1700);
+  const cotacoes = (await cotacao.json()).apresentacoes;
+  const cotacaoLegada = cotacoes.find((item) => item.id === legado[0]);
+  assert.equal(cotacaoLegada?.precoNegociadoCentavos, 1700);
+  assert.equal(cotacaoLegada?.precoPadraoCentavos, 2150);
+  assert.equal(cotacoes.find((item) => item.id === novaApresentacaoId)?.precoPadraoCentavos, 1225);
+  const reenvio = await request('/pedidos/campo', { credencial: vendedor, body: vendaCampo });
+  assert.equal(reenvio.status, 200);
+  assert.deepEqual(await reenvio.json(), reciboOffline);
+  const pedidoOffline = await request(`/pedidos/campo/${reciboOffline.numero}`, { credencial: vendedor });
+  assert.equal((await pedidoOffline.json()).itens[0].precoUnitarioCentavos, 1700);
+  const { insertId: clienteSemNegociacao } = await db.query('INSERT INTO clientes (nome) VALUES (?)', ['Supermercado fictício']);
+  const primeiraSincronizacaoTardia = await request('/pedidos/campo', {
+    credencial: vendedor,
+    body: {
+      ...vendaCampo, vendaId: randomUUID(), clienteId: Number(clienteSemNegociacao), itens: vendaBalcao.itens,
+    },
+  });
+  assert.equal(primeiraSincronizacaoTardia.status, 201);
+  const reciboTardio = await primeiraSincronizacaoTardia.json();
+  const pedidoTardio = await request(`/pedidos/campo/${reciboTardio.numero}`, { credencial: vendedor });
+  assert.equal((await pedidoTardio.json()).itens[0].precoUnitarioCentavos, 1835);
+  const vendaNova = { ...vendaBalcao, vendaId: randomUUID() };
+  assert.equal((await request('/pedidos/balcao', { credencial: admin, body: vendaNova })).status, 422);
+  vendaNova.itens = [{ ...vendaBalcao.itens[0], precoUnitarioCentavos: 2150 }];
+  assert.equal((await request('/pedidos/balcao', { credencial: admin, body: vendaNova })).status, 201);
   const fila = await request('/pedidos', { credencial: admin });
   assert.equal(fila.status, 200);
   const pedido = (await fila.json()).pedidos.find((item) => item.numero === numero);
   assert.equal(pedido.itens[0].apresentacaoId, legado[0]);
   assert.equal(pedido.itens[0].precoUnitarioCentavos, 1835);
+  assert.equal(pedido.itens[0].quantidade, '2');
+
+  async function imagem(formato, largura = 24, altura = 24) {
+    return sharp({ create: { width: largura, height: altura, channels: 3, background: '#ac6723' } })
+      .toFormat(formato).toBuffer();
+  }
+  function upload(arquivo, { formato = 'png', produto } = {}) {
+    const form = new FormData();
+    if (produto) form.set('produto', JSON.stringify(produto));
+    form.set('foto', new Blob([arquivo], { type: `image/${formato}` }), `foto.${formato}`);
+    return form;
+  }
+
+  const png = await imagem('png', 1400, 700);
+  const jpeg = await imagem('jpeg');
+  const webp = await imagem('webp');
+  const cadastroComFoto = { ...body, cadastroId: randomUUID(), nome: `${nome} com foto` };
+  const cadastrarComFoto = (foto, credencial = admin, headers) => request('/produtos', {
+    credencial, headers, body: upload(foto, { produto: cadastroComFoto }),
+  });
+  assert.equal((await cadastrarComFoto(png, estoque)).status, 403);
+  assert.equal((await cadastrarComFoto(png, admin, { [cabecalhoUploadFoto]: '' })).status, 415);
+  assert.equal((await cadastrarComFoto(Buffer.from('texto disfarçado'))).status, 415);
+  assert.equal((await listar()).filter((produto) => produto.nome === cadastroComFoto.nome).length, 0);
+  const cadastroFoto = await cadastrarComFoto(png);
+  assert.equal(cadastroFoto.status, 201);
+  const comFoto = await cadastroFoto.json();
+  const repetido = await cadastrarComFoto(png);
+  assert.equal(repetido.status, 200);
+  assert.deepEqual(await repetido.json(), comFoto);
+  assert.equal((await cadastrarComFoto(jpeg)).status, 409);
+  const rotaFoto = `/produtos/${comFoto.id}/foto`;
+  const consultarFoto = (credencial = admin) => request(rotaFoto, { credencial });
+  const gravarFoto = (arquivo, formato = 'png', credencial = admin) => request(rotaFoto, {
+    method: 'PUT', credencial, body: upload(arquivo, { formato }),
+  });
+  const excluirFoto = (credencial = admin) => request(rotaFoto, { method: 'DELETE', credencial });
+  assert.equal((await consultarFoto({})).status, 401);
+  assert.equal((await consultarFoto(estoque)).status, 403);
+  assert.equal((await gravarFoto(jpeg, 'jpeg', vendedor)).status, 403);
+  assert.equal((await excluirFoto(estoque)).status, 403);
+  const primeiraFoto = await consultarFoto();
+  assert.equal(primeiraFoto.status, 200);
+  assert.equal(primeiraFoto.headers.get('cache-control'), 'no-store');
+  assert.equal(primeiraFoto.headers.get('content-type'), 'image/webp');
+  const normalizada = await sharp(Buffer.from(await primeiraFoto.arrayBuffer())).metadata();
+  assert.deepEqual([normalizada.format, normalizada.width, normalizada.height], ['webp', 1200, 600]);
+  const primeiraVersao = (await listar()).find((produto) => produto.id === comFoto.id).fotoVersao;
+  for (const [arquivo, status] of [
+    [Buffer.from('texto disfarçado'), 415], [png.subarray(0, 30), 422],
+    [await imagem('png', 4001, 4000), 422], [Buffer.alloc(limiteFotoBytes + 1), 413],
+  ]) {
+    assert.equal((await gravarFoto(arquivo)).status, status);
+    assert.equal((await listar()).find((produto) => produto.id === comFoto.id).fotoVersao, primeiraVersao);
+  }
+  for (const [arquivo, formato] of [[jpeg, 'jpeg'], [webp, 'webp']]) {
+    const troca = await gravarFoto(arquivo, formato);
+    assert.equal(troca.status, 200);
+    const { versao } = await troca.json();
+    assert.notEqual(versao, primeiraVersao);
+    assert.equal((await listar()).find((produto) => produto.id === comFoto.id).fotoVersao, versao);
+  }
+  assert.equal((await excluirFoto()).status, 204);
+  assert.equal((await consultarFoto()).status, 404);
+  assert.equal((await listar()).find((produto) => produto.id === comFoto.id).fotoVersao, null);
 });
