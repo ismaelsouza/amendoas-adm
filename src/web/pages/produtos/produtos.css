@@ -36,6 +36,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: .8rem;
 }
+.produto-edicao legend { max-width: 100%; overflow-wrap: anywhere; }
 .produto-edicao form,
 .produto-editar-foto {
   display: grid;

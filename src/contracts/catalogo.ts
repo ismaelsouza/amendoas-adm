@@ -16,7 +16,10 @@ export const novoProdutoSchema = v.strictObject({
 });
 export type NovoProduto = v.InferOutput<typeof novoProdutoSchema>;
 
-const edicaoApresentacaoSchema = v.strictObject({ id, precoPadraoCentavos: preco });
+const edicaoApresentacaoSchema = v.pipe(
+  v.strictObject({ id, nome: v.exactOptional(texto), precoPadraoCentavos: v.exactOptional(preco) }),
+  v.check((item) => item.nome !== undefined || item.precoPadraoCentavos !== undefined),
+);
 export const editarProdutoSchema = v.strictObject({
   versao: versaoProdutoSchema,
   nome: texto,
