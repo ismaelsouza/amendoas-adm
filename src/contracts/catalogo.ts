@@ -8,6 +8,13 @@ export const versaoFotoSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
 export const cabecalhoUploadFoto = 'X-Amendoas-Upload';
 export const limiteFotoBytes = 5 * 1024 * 1024;
 export const tiposFoto = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const limiteBuscaProdutos = 120;
+
+export const consultaProdutosSchema = v.object({
+  busca: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(limiteBuscaProdutos)), ''),
+  pagina: v.optional(v.pipe(v.string(), v.regex(/^[1-9]\d{0,9}$/), v.transform(Number), v.maxValue(4_294_967_295)), '1'),
+});
+export type ConsultaProdutos = v.InferOutput<typeof consultaProdutosSchema>;
 
 export const novoProdutoSchema = v.strictObject({
   cadastroId: v.pipe(v.string(), v.uuid(), v.toLowerCase()),
@@ -41,7 +48,13 @@ export const produtoSchema = v.object({
     precoPadraoCentavos: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(4_294_967_295)),
   })),
 });
-export const catalogoProdutosSchema = v.object({ produtos: v.array(produtoSchema) });
+export const catalogoProdutosSchema = v.object({
+  produtos: v.array(produtoSchema),
+  total: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  pagina: id,
+  totalPaginas: id,
+});
+export type CatalogoProdutos = v.InferOutput<typeof catalogoProdutosSchema>;
 export const produtoCadastradoSchema = v.object({ id });
 export const fotoSalvaSchema = v.object({ versao: versaoFotoSchema });
 export type Produto = v.InferOutput<typeof produtoSchema>;

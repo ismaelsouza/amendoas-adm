@@ -284,4 +284,54 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
   assert.equal((await excluirFoto()).status, 204);
   assert.equal((await consultarFoto()).status, 404);
   assert.equal((await listar()).find((produto) => produto.id === comFoto.id).fotoVersao, null);
+
+  await t.test('busca por produto e apresentação e pagina fichas completas em ordem estável', async () => {
+    const sufixo = randomBytes(6).toString('hex');
+    const termo = `acai ${sufixo}`;
+    const mesmoNome = `Açaí ${sufixo}`;
+    const fichas = [];
+    for (let indice = 0; indice < 13; indice++) {
+      const resposta = await request('/produtos', {
+        credencial: admin, body: {
+          cadastroId: randomUUID(),
+          nome: indice === 0 ? mesmoNome.normalize('NFD') : mesmoNome,
+          apresentacao: { nome: 'A granel', unidade: 'kg', precoPadraoCentavos: 1200 },
+        },
+      });
+      assert.equal(resposta.status, 201);
+      fichas.push((await resposta.json()).id);
+    }
+    const cadastro = await request('/produtos', { credencial: admin, body: {
+      cadastroId: randomUUID(), nome: `Xarope fictício ${sufixo}`,
+      apresentacao: { nome: `Garrafa de ${mesmoNome} 100%`, unidade: 'caixa', precoPadraoCentavos: 900 },
+    } });
+    assert.equal(cadastro.status, 201);
+    const { id } = await cadastro.json();
+    assert.equal((await request(`/produtos/${id}`, { credencial: admin, method: 'PATCH', body: {
+      nome: `Xarope fictício ${sufixo}`, versao: 0, apresentacoes: [],
+      novaApresentacao: { nome: 'Garrafa de guaraná', unidade: 'caixa', precoPadraoCentavos: 1100 },
+    } })).status, 204);
+
+    async function consultar(busca, pagina = 1) {
+      const parametros = new URLSearchParams({ busca, pagina: String(pagina) });
+      const r = await request(`/produtos?${parametros}`, { credencial: admin });
+      assert.equal(r.status, 200);
+      return parse(catalogoProdutosSchema, await r.json());
+    }
+
+    const primeiraPagina = await consultar(` ${termo.toUpperCase()} `);
+    const segundaPagina = await consultar(termo, 2);
+    assert.deepEqual([primeiraPagina.pagina, primeiraPagina.total, primeiraPagina.totalPaginas], [1, 14, 2]);
+    assert.deepEqual([segundaPagina.pagina, segundaPagina.total, segundaPagina.totalPaginas], [2, 14, 2]);
+    assert.deepEqual(primeiraPagina.produtos.map((ficha) => ficha.id), fichas.slice(0, 12));
+    assert.deepEqual(segundaPagina.produtos.map((ficha) => ficha.id), [fichas[12], id]);
+    assert.equal(segundaPagina.produtos[1].apresentacoes.length, 2);
+    assert.deepEqual(await consultar(mesmoNome.normalize('NFD'), 3), segundaPagina);
+    assert.deepEqual((await consultar(`${termo} 100%`)).produtos.map((ficha) => ficha.id), [id]);
+    assert.deepEqual(await consultar('_'), { produtos: [], total: 0, pagina: 1, totalPaginas: 1 });
+    assert.ok((await consultar('')).total > 14);
+    assert.equal((await request('/produtos?pagina=0', { credencial: admin })).status, 400);
+    assert.equal((await request('/produtos?busca=a&busca=b', { credencial: admin })).status, 400);
+    assert.equal((await request('/produtos?busca=acai', { credencial: estoque })).status, 403);
+  });
 });

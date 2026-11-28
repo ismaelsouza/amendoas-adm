@@ -7,7 +7,7 @@ import type { Pool } from 'mariadb';
 import multer from 'multer';
 import * as v from 'valibot';
 import { cancelarSaldoSchema, perfisCancelamento } from '../contracts/cancellations.js';
-import { cabecalhoUploadFoto, editarProdutoSchema, limiteFotoBytes, novoProdutoSchema } from '../contracts/catalogo.js';
+import { cabecalhoUploadFoto, consultaProdutosSchema, editarProdutoSchema, limiteFotoBytes, novoProdutoSchema } from '../contracts/catalogo.js';
 import { perfisCorrecao, solicitarCorrecaoSchema } from '../contracts/corrections.js';
 import { recebimentoSchema } from '../contracts/delivery.js';
 import { saidaEstoqueSchema } from '../contracts/dispatch.js';
@@ -204,7 +204,10 @@ export function createApp(db: Pool, {
     res.json(await listarPedidos(db, cursor.output));
   });
   api.get('/produtos', async (req, res) => {
-    if (await autorizar(req, res, 'web', ['administrador'])) res.json({ produtos: await listarProdutos(db) });
+    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    const consulta = v.safeParse(consultaProdutosSchema, req.query);
+    if (!consulta.success) return erro(res, 400, 'Confira o termo de busca e o número da página.');
+    res.json(await listarProdutos(db, consulta.output));
   });
   api.post('/produtos', async (req, res) => {
     if (!await autorizar(req, res, 'web', ['administrador'])) return;
