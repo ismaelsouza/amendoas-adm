@@ -26,9 +26,16 @@ export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: 
     if (salvando || desatualizado || processandoFoto) return;
     const campos = new FormData(event.currentTarget);
     const apresentacoes = produto.apresentacoes.flatMap((item) => {
-      const campo = campos.get(`preco-${item.id}`);
-      if (campo === valorEmReais.format(item.precoPadraoCentavos / 100)) return [];
-      return [{ id: item.id, precoPadraoCentavos: lerPreco(campo) }];
+      const nome = campos.get(`nome-apresentacao-${item.id}`);
+      const preco = campos.get(`preco-${item.id}`);
+      const mudouNome = nome !== item.nome.replace(/[\r\n]/g, '');
+      const mudouPreco = preco !== valorEmReais.format(item.precoPadraoCentavos / 100);
+      if (!mudouNome && !mudouPreco) return [];
+      return [{
+        id: item.id,
+        ...(mudouNome && { nome }),
+        ...(mudouPreco && { precoPadraoCentavos: lerPreco(preco) }),
+      }];
     });
     const dados = safeParse(editarProdutoSchema, {
       versao: produto.versao, nome: campos.get('nomeProduto'), apresentacoes,
@@ -61,6 +68,10 @@ export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: 
         const preco = valorEmReais.format(item.precoPadraoCentavos / 100);
         return <fieldset className="produto-apresentacao" key={item.id} disabled={salvando || desatualizado}>
           <legend>{item.nome.trim() || `Apresentação #${item.id}`}</legend>
+          <label>Nome da apresentação
+            <input name={`nome-apresentacao-${item.id}`} maxLength={120}
+              required={item.nome.trim().length > 0} defaultValue={item.nome} />
+          </label>
           <div className="produto-valores">
             <p className="produto-unidade">Unidade <strong>{rotulosUnidade[item.unidade]}</strong></p>
             <label>Preço padrão (R$)

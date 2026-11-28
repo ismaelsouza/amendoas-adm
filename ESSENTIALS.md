@@ -15,6 +15,8 @@ Os novos repositórios concentram as Issues e o histórico de decisões. `awaiti
 
 Em 28/11/2026, Ismael pediu nesta conversa que o cadastro de produtos já tivesse edição e foto. Em **Produtos**, só o administrador pode editar o nome, alterar preços padrão e acrescentar apresentações. As apresentações existentes mantêm a unidade e os vínculos. Uma ficha desatualizada é recusada sem gravar. [ADM #26](https://github.com/ismaelsouza/amendoas-adm/issues/26)
 
+Ainda em 28/11/2026, Ismael pediu nesta conversa que **Editar produto** também permita alterar o nome de uma apresentação existente. Isso substitui o campo somente para leitura da primeira entrega da [ADM #26](https://github.com/ismaelsouza/amendoas-adm/issues/26). O novo nome aparece no catálogo e os pedidos já registrados conservam o nome gravado na venda. A alteração segue para revisão e aceite em DSV.
+
 A foto é opcional e fica no MariaDB, incluída no backup do banco. O cadastro mostra a prévia e a ficha permite trocar ou remover a foto. O servidor verifica o arquivo original (JPEG, PNG ou WebP de até 5 MB e 16 megapixels) e salva uma versão WebP com até 1.200 px por lado. O próximo passo é o aceite em DSV nas duas Issues. [ADM #27](https://github.com/ismaelsouza/amendoas-adm/issues/27)
 
 <details>

@@ -95,8 +95,11 @@ export async function editarProduto(
     }
     await conexao.query('UPDATE produtos SET nome = ?, versao = versao + 1 WHERE id = ?', [edicao.nome, id]);
     for (const item of edicao.apresentacoes) {
-      await conexao.query('UPDATE apresentacoes SET preco_padrao_centavos = ? WHERE id = ?',
-        [item.precoPadraoCentavos, item.id]);
+      await conexao.query(
+        `UPDATE apresentacoes SET apresentacao = COALESCE(?, apresentacao),
+          preco_padrao_centavos = COALESCE(?, preco_padrao_centavos) WHERE id = ?`,
+        [item.nome ?? null, item.precoPadraoCentavos ?? null, item.id],
+      );
     }
     if (edicao.novaApresentacao) await acrescentarApresentacao(conexao, id, edicao.novaApresentacao);
     await conexao.commit();
