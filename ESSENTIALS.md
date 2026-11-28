@@ -19,6 +19,8 @@ Ainda em 28/11/2026, Ismael pediu nesta conversa que **Editar produto** também 
 
 A foto é opcional e fica no MariaDB, incluída no backup do banco. O cadastro mostra a prévia e a ficha permite trocar ou remover a foto. O servidor verifica o arquivo original (JPEG, PNG ou WebP de até 5 MB e 16 megapixels) e salva uma versão WebP com até 1.200 px por lado. O próximo passo é o aceite em DSV nas duas Issues. [ADM #27](https://github.com/ismaelsouza/amendoas-adm/issues/27)
 
+Em 28/11/2026, Ismael pediu nesta conversa para seguir com o próximo item do catálogo, a [ADM #25](https://github.com/ismaelsouza/amendoas-adm/issues/25). **Produtos** aceita parte do nome do produto ou da apresentação, sem diferença de maiúsculas ou acentos, e exibe até 12 fichas por página. Trocar de página mantém o filtro. Submeter ou limpar a busca volta à primeira página. A implementação aguarda revisão e aceite em DSV.
+
 <details>
 <summary>Registro histórico de 24/11/2026</summary>
 
