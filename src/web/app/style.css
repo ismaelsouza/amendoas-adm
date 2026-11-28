@@ -107,7 +107,8 @@ tbody tr { border-top: 1px solid #d8d6c9; }
 .tabela-operacional table { min-width: 19rem; }
 .tabela-operacional th { background: var(--muted); }
 .tabela-operacional td :focus-visible { outline-offset: -2px; }
-.itens-pedido th:nth-child(2), .itens-pedido td:last-child { white-space: nowrap; }
+.itens-pedido th { overflow-wrap: normal; }
+.itens-pedido td:last-child { white-space: nowrap; }
 .next { margin-top: 1rem; }
 .estoque-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1.25rem; }
 .estoque-coluna, .estoque-painel { display: grid; min-width: 0; gap: 1rem; }
