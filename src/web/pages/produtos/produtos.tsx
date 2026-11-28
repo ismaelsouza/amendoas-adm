@@ -1,26 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { maxLength, parse, pipe, regex, safeParse, string, transform, trim } from 'valibot';
-import { catalogoProdutosSchema, novoProdutoSchema, produtoCadastradoSchema } from '../../../contracts/catalogo.js';
-import type { NovoProduto, Produto } from '../../../contracts/catalogo.js';
+import { nullable, parse, safeParse, strictObject, transform, union, pipe } from 'valibot';
+import { catalogoProdutosSchema, novoProdutoSchema, produtoCadastradoSchema, versaoFotoSchema } from '../../../contracts/catalogo.js';
+import type { Produto } from '../../../contracts/catalogo.js';
 import { api, json } from '../../shared/api/index.js';
+import { CamposApresentacao, lerApresentacao, rotulosUnidade } from './campos-apresentacao.js';
+import { EditarProduto } from './editar-produto.js';
+import { Miniatura, motivoFotoInvalida, SeletorFoto, uploadFoto, urlFoto } from './foto.js';
 import './produtos.css';
 
-const rotulosUnidade = { kg: 'Quilograma (kg)', pacote: 'Pacote', caixa: 'Caixa' };
 const dinheiro = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const valorEmReais = new Intl.NumberFormat('pt-BR', {
-  useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2,
-});
-const precoEmCentavos = pipe(string(), trim(), maxLength(10), regex(/^\d{1,7}(?:[,.]\d{1,2})?$/),
-  transform((valor) => {
-    const [reais, centavos = ''] = valor.split(/[,.]/);
-    return Number(reais) * 100 + Number(centavos.padEnd(2, '0'));
-  }));
+const envioPendenteSchema = union([
+  strictObject({ produto: novoProdutoSchema, fotoHash: nullable(versaoFotoSchema) }),
+  pipe(novoProdutoSchema, transform((produto) => ({ produto, fotoHash: null }))),
+]);
 
-function recuperarCadastro(chave: string): NovoProduto | null {
+function recuperarCadastro(chave: string) {
   try {
     const salvo = sessionStorage.getItem(chave);
-    return salvo ? parse(novoProdutoSchema, JSON.parse(salvo)) : null;
+    return salvo ? parse(envioPendenteSchema, JSON.parse(salvo)) : null;
   } catch {
     return null;
   }
@@ -30,8 +28,10 @@ function FormularioProduto({ chave, aoSalvar, aoCancelar }: {
   chave: string; aoSalvar: (nome: string) => void; aoCancelar: () => void;
 }) {
   const [pendente, setPendente] = useState(() => recuperarCadastro(chave));
+  const [foto, setFoto] = useState<File | null>(null);
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const erroFoto = foto ? motivoFotoInvalida(foto) : '';
   const nomeProduto = useRef<HTMLInputElement>(null);
   useEffect(() => nomeProduto.current?.focus(), []);
 
@@ -46,17 +46,12 @@ function FormularioProduto({ chave, aoSalvar, aoCancelar }: {
 
   async function salvar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (salvando) return;
+    if (salvando || erroFoto) return;
     const campos = new FormData(event.currentTarget);
-    const preco = safeParse(precoEmCentavos, campos.get('preco'));
-    const dados = safeParse(novoProdutoSchema, pendente ?? {
+    const dados = safeParse(novoProdutoSchema, pendente?.produto ?? {
       cadastroId: crypto.randomUUID(),
       nome: campos.get('nomeProduto'),
-      apresentacao: {
-        nome: campos.get('nomeApresentacao'),
-        unidade: campos.get('unidade'),
-        precoPadraoCentavos: preco.success ? preco.output : null,
-      },
+      apresentacao: lerApresentacao(campos),
     });
     if (!dados.success) {
       setErro('Confira os nomes, a unidade e o preço em reais. Use até duas casas decimais.');
@@ -64,19 +59,37 @@ function FormularioProduto({ chave, aoSalvar, aoCancelar }: {
     }
     setSalvando(true);
     setErro('');
-    setPendente(dados.output);
+    let fotoHash: string | null = null;
     try {
-      sessionStorage.setItem(chave, JSON.stringify(dados.output));
+      if (foto) {
+        const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await foto.arrayBuffer()));
+        fotoHash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      }
+    } catch {
+      setErro('Não foi possível ler o arquivo de foto. Selecione-o novamente.');
+      setSalvando(false);
+      return;
+    }
+    if (pendente && fotoHash !== pendente.fotoHash) {
+      setErro('Para confirmar o envio, selecione o mesmo arquivo de foto usado no cadastro.');
+      setSalvando(false);
+      return;
+    }
+    const envio = { produto: dados.output, fotoHash };
+    setPendente(envio);
+    try {
+      sessionStorage.setItem(chave, JSON.stringify(envio));
     } catch {
       // A mesma aba ainda consegue reenviar o cadastro com o mesmo identificador.
     }
-    const resultado = await api('/produtos', (valor) => parse(produtoCadastradoSchema, valor), json('POST', dados.output));
+    const resultado = await api('/produtos', (valor) => parse(produtoCadastradoSchema, valor),
+      foto ? uploadFoto('POST', foto, dados.output) : json('POST', dados.output));
     setSalvando(false);
     if (resultado.success) {
       limparEnvio();
       aoSalvar(dados.output.nome);
     } else {
-      if (resultado.status === 400 || resultado.status === 409) limparEnvio();
+      if ([400, 409, 413, 415, 422].includes(resultado.status)) limparEnvio();
       setErro(resultado.mensagem);
     }
   }
@@ -85,33 +98,26 @@ function FormularioProduto({ chave, aoSalvar, aoCancelar }: {
     <h2 id="novo-produto-titulo">Novo produto</h2>
     <fieldset disabled={pendente !== null || salvando}>
       <label>Nome do produto
-        <input ref={nomeProduto} name="nomeProduto" maxLength={120} required defaultValue={pendente?.nome} />
+        <input ref={nomeProduto} name="nomeProduto" maxLength={120} required defaultValue={pendente?.produto.nome} />
       </label>
     </fieldset>
-    <fieldset className="produto-apresentacao" disabled={pendente !== null || salvando}>
-      <legend>Apresentação inicial</legend>
-      <label>Nome da apresentação
-        <input name="nomeApresentacao" maxLength={120} required defaultValue={pendente?.apresentacao.nome} />
-      </label>
-      <div className="produto-valores">
-        <label>Unidade
-          <select name="unidade" required defaultValue={pendente?.apresentacao.unidade ?? ''}>
-            <option value="">Selecione</option>
-            {Object.entries(rotulosUnidade).map(([unidade, rotulo]) =>
-              <option key={unidade} value={unidade}>{rotulo}</option>,
-            )}
-          </select>
-        </label>
-        <label>Preço padrão (R$)
-          <input name="preco" inputMode="decimal" maxLength={10} placeholder="0,00" required
-            defaultValue={pendente ? valorEmReais.format(pendente.apresentacao.precoPadraoCentavos / 100) : ''} />
-        </label>
-      </div>
+    <CamposApresentacao legenda="Apresentação inicial" apresentacao={pendente?.produto.apresentacao}
+      desabilitado={pendente !== null || salvando} />
+    <fieldset className="produto-apresentacao">
+      <legend>Foto opcional</legend>
+      <SeletorFoto foto={foto} desabilitado={salvando || (pendente !== null && pendente.fotoHash === null)}
+        aoEscolher={(arquivo) => {
+          setErro('');
+          setFoto(arquivo);
+        }} />
     </fieldset>
-    {erro && <p className="erro" role="alert">{erro}</p>}
-    {pendente && !salvando && <p className="status">Envio sem confirmação. Tente confirmar novamente ou volte à grade para conferir se o produto já aparece.</p>}
+    {(erro || erroFoto) && <p className="erro" role="alert">{erro || erroFoto}</p>}
+    {pendente && !salvando && <p className="status">
+      {pendente.fotoHash && !foto ? 'Envio sem confirmação. Selecione a mesma foto para confirmar o envio.'
+        : 'Envio sem confirmação. Tente confirmar novamente ou volte à grade para conferir se o produto já aparece.'}
+    </p>}
     <div className="actions">
-      <button type="submit" disabled={salvando}>
+      <button type="submit" disabled={salvando || Boolean(erroFoto) || (Boolean(pendente?.fotoHash) && !foto)}>
         {salvando ? 'Salvando…' : pendente ? 'Confirmar envio' : 'Salvar produto'}
       </button>
       <button type="button" className="secondary" disabled={salvando} onClick={() => {
@@ -129,7 +135,10 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
   const [mensagem, setMensagem] = useState('');
   const [versao, setVersao] = useState(0);
   const [mostraFormulario, setMostraFormulario] = useState(() => recuperarCadastro(chave) !== null);
+  const [edicaoId, setEdicaoId] = useState<number | null>(null);
   const botaoNovo = useRef<HTMLButtonElement>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const emEdicao = produtos?.find((produto) => produto.id === edicaoId);
 
   useEffect(() => {
     const consulta = new AbortController();
@@ -152,10 +161,16 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
     botaoNovo.current?.focus();
   }
 
+  function fecharEdicao() {
+    setEdicaoId(null);
+    atualizar();
+    titulo.current?.focus();
+  }
+
   return <>
     <header className="page-header">
-      <div><h1>Produtos</h1><p>Consulte o catálogo e cadastre apresentações com o preço padrão de venda.</p></div>
-      <button ref={botaoNovo} type="button" aria-expanded={mostraFormulario} onClick={() => {
+      <div><h1 ref={titulo} tabIndex={-1}>Produtos</h1><p>Cadastre produtos, fotos e preços padrão por apresentação.</p></div>
+      <button ref={botaoNovo} type="button" aria-expanded={mostraFormulario} disabled={emEdicao !== undefined} onClick={() => {
         setMensagem('');
         setMostraFormulario(true);
       }}>Novo produto</button>
@@ -168,6 +183,13 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
       setMensagem(`Produto ${nome} cadastrado.`);
       atualizar();
     }} />}
+    {emEdicao && <EditarProduto key={emEdicao.id} produto={emEdicao} aoFechar={fecharEdicao}
+      aoSalvar={(nome) => {
+        fecharEdicao();
+        setMensagem(`Produto ${nome} atualizado.`);
+      }}
+      aoAtualizarFoto={(fotoVersao) => setProdutos((atual) => atual?.map((produto) =>
+        produto.id === emEdicao.id ? { ...produto, fotoVersao } : produto) ?? null)} />}
     <div role="status">{mensagem && <p className="confirmed">{mensagem}</p>}</div>
     {erro ? <>
       <p className="erro" role="alert">{erro}</p>
@@ -178,14 +200,18 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
       </div> : <ul className="produtos-grade" aria-label="Catálogo de produtos">
         {produtos.map((produto) => {
           const nome = produto.nome.trim() || `Produto #${produto.id}`;
+          const foto = urlFoto(produto.id, produto.fotoVersao);
           return <li key={produto.id}>
             <details className="produto-ficha">
               <summary>
-                <strong>{nome}</strong>
-                <span>{produto.apresentacoes.map((item) => {
-                  const apresentacao = item.nome.trim();
-                  return !apresentacao || apresentacao === nome ? rotulosUnidade[item.unidade] : apresentacao;
-                }).join(' · ')}</span>
+                <Miniatura key={foto} url={foto} descricao={`Foto de ${nome}`} mini />
+                <div className="produto-resumo">
+                  <strong>{nome}</strong>
+                  <span>{produto.apresentacoes.map((item) => {
+                    const apresentacao = item.nome.trim();
+                    return !apresentacao || apresentacao === nome ? rotulosUnidade[item.unidade] : apresentacao;
+                  }).join(' · ')}</span>
+                </div>
               </summary>
               <dl aria-label={`Apresentações de ${nome}`}>
                 {produto.apresentacoes.map((item) => <div key={item.id}>
@@ -193,6 +219,10 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
                   <dd>{rotulosUnidade[item.unidade]} · {dinheiro.format(item.precoPadraoCentavos / 100)}</dd>
                 </div>)}
               </dl>
+              <div className="produto-ficha-acoes">
+                <button type="button" className="secondary" disabled={mostraFormulario || emEdicao !== undefined}
+                  onClick={() => { setMensagem(''); setEdicaoId(produto.id); }}>Editar produto</button>
+              </div>
             </details>
           </li>;
         })}

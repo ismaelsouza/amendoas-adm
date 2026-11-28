@@ -2,16 +2,35 @@ import * as v from 'valibot';
 import { id, preco, texto, unidadeSchema } from './pilot.js';
 
 const dadosApresentacao = { nome: texto, unidade: unidadeSchema, precoPadraoCentavos: preco };
+const novaApresentacaoSchema = v.strictObject(dadosApresentacao);
+const versaoProdutoSchema = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(4_294_967_295));
+export const versaoFotoSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
+export const cabecalhoUploadFoto = 'X-Amendoas-Upload';
+export const limiteFotoBytes = 5 * 1024 * 1024;
+export const tiposFoto = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
 export const novoProdutoSchema = v.strictObject({
   cadastroId: v.pipe(v.string(), v.uuid(), v.toLowerCase()),
   nome: texto,
-  apresentacao: v.strictObject(dadosApresentacao),
+  apresentacao: novaApresentacaoSchema,
 });
 export type NovoProduto = v.InferOutput<typeof novoProdutoSchema>;
+
+const edicaoApresentacaoSchema = v.strictObject({ id, precoPadraoCentavos: preco });
+export const editarProdutoSchema = v.strictObject({
+  versao: versaoProdutoSchema,
+  nome: texto,
+  apresentacoes: v.pipe(v.array(edicaoApresentacaoSchema),
+    v.check((itens) => new Set(itens.map((item) => item.id)).size === itens.length)),
+  novaApresentacao: v.exactOptional(novaApresentacaoSchema),
+});
+export type EditarProduto = v.InferOutput<typeof editarProdutoSchema>;
 
 export const produtoSchema = v.object({
   id,
   nome: v.string(),
+  versao: versaoProdutoSchema,
+  fotoVersao: v.nullable(versaoFotoSchema),
   apresentacoes: v.array(v.object({
     id,
     nome: v.string(),
@@ -21,4 +40,5 @@ export const produtoSchema = v.object({
 });
 export const catalogoProdutosSchema = v.object({ produtos: v.array(produtoSchema) });
 export const produtoCadastradoSchema = v.object({ id });
+export const fotoSalvaSchema = v.object({ versao: versaoFotoSchema });
 export type Produto = v.InferOutput<typeof produtoSchema>;

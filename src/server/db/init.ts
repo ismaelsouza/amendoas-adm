@@ -39,6 +39,11 @@ const tables = [
     produto_id INT UNSIGNED NOT NULL REFERENCES produtos(id),
     KEY por_produto (produto_id, apresentacao_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS produtos_fotos (
+    produto_id INT UNSIGNED PRIMARY KEY REFERENCES produtos(id) ON DELETE CASCADE,
+    versao CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    conteudo MEDIUMBLOB NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS cnpjs_clientes (
     cliente_id INT UNSIGNED PRIMARY KEY REFERENCES clientes(id),
     cnpj CHAR(14) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE
@@ -239,6 +244,7 @@ export async function vincularApresentacoesLegadas(db: Pool): Promise<void> {
 
 export async function initDb(db: Pool): Promise<void> {
   for (const table of tables) await db.query(table);
+  await db.query('ALTER TABLE produtos ADD COLUMN IF NOT EXISTS versao INT UNSIGNED NOT NULL DEFAULT 0');
   await vincularApresentacoesLegadas(db);
 }
 
