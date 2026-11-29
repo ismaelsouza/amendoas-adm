@@ -4,6 +4,7 @@ import { parse } from 'valibot';
 import { sessaoSchema, usuariosSchema } from '../../../contracts/pilot.js';
 import type { Perfil, Usuario } from '../../../contracts/pilot.js';
 import { api, json } from '../../shared/api/index.js';
+import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
 
 const perfis: Record<Perfil, string> = {
   administrador: 'Administrador', gerente: 'Gerente', estoque: 'Estoque', balcao: 'Balcão', vendedor: 'Vendedor',
@@ -33,13 +34,11 @@ export function Usuarios({ usuarioAtual }: { usuarioAtual: Usuario }) {
   }, [carregar]);
 
   return <>
-    <div className="page-header">
-      <h1>Usuários</h1>
-      {!editando && <button type="button" onClick={() => { setEditando('novo'); setAviso(''); }}>Novo usuário</button>}
-    </div>
+    <CabecalhoPagina titulo="Usuários" descricao="Gerencie as contas e os perfis de acesso."
+      acoes={!editando && <button type="button" onClick={() => { setEditando('novo'); setAviso(''); }}>Novo usuário</button>} />
     {aviso && <p className="status confirmed" role="status">{aviso}</p>}
-    {erro && <div className="status"><p className="erro" role="alert">{erro}</p>
-      <button type="button" className="secondary" onClick={() => void carregar()}>Atualizar usuários</button>
+    {erro && <div className="consulta-erro"><p className="erro" role="alert">{erro}</p>
+      <button type="button" className="secondary" onClick={() => void carregar()}>Tentar novamente</button>
     </div>}
     {editando && <Conta key={editando === 'novo' ? 'novo' : editando.id}
       usuario={editando === 'novo' ? null : editando} usuarioAtual={usuarioAtual}
@@ -54,8 +53,9 @@ export function Usuarios({ usuarioAtual }: { usuarioAtual: Usuario }) {
         void carregar();
       }} />}
     {carregando && <p className="status" role="status">Carregando usuários…</p>}
-    {!carregando && !erro && lista.length === 0 && <p className="panel">Nenhum usuário cadastrado.</p>}
-    {lista.length > 0 && <div className="panel table-panel">
+    {!carregando && !erro && lista.length === 0 &&
+      <EstadoVazio titulo="Nenhum usuário cadastrado." descricao="Crie uma conta e escolha o perfil de acesso do usuário." />}
+    {lista.length > 0 && <div className="panel table-panel tabela-operacional" role="region" aria-label="Lista de usuários" tabIndex={0}>
       <table>
         <thead><tr><th scope="col">Nome</th><th scope="col">Login</th><th scope="col">Perfil</th><th scope="col">Ações</th></tr></thead>
         <tbody>{lista.map((usuario) => <tr key={usuario.id}>
@@ -114,4 +114,3 @@ function Conta({ usuario, usuarioAtual, onSaved, onCancel }: {
     </div>
   </form>;
 }
-

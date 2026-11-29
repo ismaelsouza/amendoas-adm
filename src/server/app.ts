@@ -4,8 +4,10 @@ import express from 'express';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Pool } from 'mariadb';
+import multer from 'multer';
 import * as v from 'valibot';
 import { cancelarSaldoSchema, perfisCancelamento } from '../contracts/cancellations.js';
+import { cabecalhoUploadFoto, consultaProdutosSchema, editarProdutoSchema, limiteFotoBytes, novoProdutoSchema } from '../contracts/catalogo.js';
 import { perfisCorrecao, solicitarCorrecaoSchema } from '../contracts/corrections.js';
 import { recebimentoSchema } from '../contracts/delivery.js';
 import { saidaEstoqueSchema } from '../contracts/dispatch.js';
@@ -22,11 +24,13 @@ import {
 } from './accounts.js';
 import type { Canal } from './accounts.js';
 import { registrarCancelamento } from './cancellations.js';
+import { cadastrarProduto, editarProduto, listarProdutos } from './catalogo.js';
 import { aprovarCorrecao, consultarCorrecoes, solicitarCorrecao } from './corrections.js';
 import { consultarEntregas, registrarRecebimento, resumoParaVendedor } from './delivery.js';
 import { consultarExpedicao, registrarSaida } from './dispatch.js';
 import { consultarCatalogoDoCliente, listarApresentacoesDeCampo, listarClientesDeCampo } from './field-catalog.js';
 import { cadastrarClienteCampo, conferirClienteCampo, listarCadastrosPendentes, totalCadastrosPendentes } from './field-customers.js';
+import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-produto.js';
 import { consultarPedidoDoVendedor, isDuplicate, listarCadastros, listarPedidos, listarPedidosDoVendedor, registrarPedido } from './orders.js';
 import { consultarDevolucoes, registrarDevolucao } from './returns.js';
 import type { Recaptcha } from './recaptcha.js';
@@ -38,6 +42,33 @@ const filaPerfis: Perfil[] = ['administrador', 'gerente', 'estoque', 'balcao'];
 const balcaoPerfis: Perfil[] = ['administrador', 'gerente', 'balcao'];
 const validarId = v.pipe(v.string(), v.regex(/^[1-9]\d{0,9}$/), v.transform(Number), v.maxValue(4_294_967_295));
 const verificacaoIndisponivel = 'A verificação do login do ADM está indisponível. Tente novamente em instantes.';
+const lerUploadFoto = multer({
+  limits: { fileSize: limiteFotoBytes, files: 1, fields: 1, fieldSize: 4096, fieldNameSize: 20, parts: 2 },
+}).single('foto');
+const dadosMultipartCadastro = v.pipe(
+  v.strictObject({ produto: v.pipe(v.string(), v.parseJson(), novoProdutoSchema) }),
+  v.transform(({ produto }) => produto),
+);
+
+async function receberUploadFoto(req: Request, res: Response): Promise<boolean> {
+  // Impede que um formulário de outra origem envie a foto com a sessão do ADM.
+  if (req.get(cabecalhoUploadFoto) !== '1') {
+    erro(res, 415, 'Envie a foto pela ficha do produto.');
+    return false;
+  }
+  return new Promise((resolve) => {
+    lerUploadFoto(req, res, (falha: unknown) => {
+      if (falha) {
+        if (falha instanceof multer.MulterError && falha.code === 'LIMIT_FILE_SIZE') {
+          erro(res, 413, 'A foto deve ter até 5 MB.');
+        } else {
+          erro(res, 400, 'Confira os dados do envio e escolha um único arquivo de foto.');
+        }
+      }
+      resolve(!falha);
+    });
+  });
+}
 
 function criarLimiteLogin() {
   return rateLimit({
@@ -171,6 +202,65 @@ export function createApp(db: Pool, {
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarPedidos(db, cursor.output));
+  });
+  api.get('/produtos', async (req, res) => {
+    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    const consulta = v.safeParse(consultaProdutosSchema, req.query);
+    if (!consulta.success) return erro(res, 400, 'Confira o termo de busca e o número da página.');
+    res.json(await listarProdutos(db, consulta.output));
+  });
+  api.post('/produtos', async (req, res) => {
+    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    const multipart = req.is('multipart/form-data');
+    if (multipart && !await receberUploadFoto(req, res)) return;
+    const dados = multipart
+      ? v.safeParse(dadosMultipartCadastro, req.body)
+      : v.safeParse(novoProdutoSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira nome do produto, apresentação, unidade e preço padrão.');
+    const foto = req.file && await prepararFoto(req.file.buffer);
+    if (foto && !foto.success) return erro(res, foto.status, foto.mensagem);
+    const resultado = await cadastrarProduto(db, dados.output, foto?.data);
+    if (!resultado.success) return erro(res, 409, 'Este envio já foi usado para cadastrar outro produto.');
+    res.status(resultado.criado ? 201 : 200).json(resultado.data);
+  });
+  api.patch('/produtos/:id', async (req, res) => {
+    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    const id = v.safeParse(validarId, req.params.id);
+    const dados = v.safeParse(editarProdutoSchema, req.body);
+    if (!id.success || !dados.success) return erro(res, 400, 'Confira o nome do produto e os dados das apresentações.');
+    switch (await editarProduto(db, id.output, dados.output)) {
+      case 'naoEncontrado': return erro(res, 404, 'Produto não encontrado.');
+      case 'desatualizado': return erro(res, 409, 'Esta ficha foi atualizada. Reabra a ficha antes de editar novamente.');
+      case 'apresentacoesInvalidas': return erro(res, 422, 'Edite apenas preços das apresentações deste produto.');
+      case 'salvo': res.sendStatus(204);
+    }
+  });
+  api.get('/produtos/:id/foto', async (req, res) => {
+    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    const id = v.safeParse(validarId, req.params.id);
+    if (!id.success) return erro(res, 400, 'Confira o produto.');
+    const foto = await consultarFoto(db, id.output);
+    if (!foto) return erro(res, 404, 'Produto sem foto.');
+    res.type('image/webp').set('X-Content-Type-Options', 'nosniff').end(foto);
+  });
+  api.put('/produtos/:id/foto', async (req, res) => {
+    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    const id = v.safeParse(validarId, req.params.id);
+    if (!id.success) return erro(res, 400, 'Confira o produto.');
+    if (!req.is('multipart/form-data')) return erro(res, 415, 'Escolha um arquivo de foto.');
+    if (!await receberUploadFoto(req, res)) return;
+    if (!req.file || Object.keys(req.body).length) return erro(res, 400, 'Escolha um único arquivo de foto.');
+    const foto = await prepararFoto(req.file.buffer);
+    if (!foto.success) return erro(res, foto.status, foto.mensagem);
+    if (!await salvarFoto(db, id.output, foto.data)) return erro(res, 404, 'Produto não encontrado.');
+    res.json({ versao: foto.data.versao });
+  });
+  api.delete('/produtos/:id/foto', async (req, res) => {
+    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    const id = v.safeParse(validarId, req.params.id);
+    if (!id.success) return erro(res, 400, 'Confira o produto.');
+    await removerFoto(db, id.output);
+    res.sendStatus(204);
   });
   api.get('/cadastros/balcao', async (req, res) => {
     if (await autorizar(req, res, 'web', balcaoPerfis)) res.json(await listarCadastros(db));

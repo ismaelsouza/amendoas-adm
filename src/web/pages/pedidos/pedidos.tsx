@@ -3,6 +3,7 @@ import { parse } from 'valibot';
 import { filaSchema } from '../../../contracts/pilot.js';
 import type { PedidoFila } from '../../../contracts/pilot.js';
 import { api } from '../../shared/api/index.js';
+import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
 import { CorrecoesDoPedido } from './correcoes.js';
 import { EntregasPedido } from './entregas.js';
 import { PedidoBalcao, recuperarPedidoBalcao } from './pedido-balcao.js';
@@ -44,13 +45,11 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar }
   }, [carregar]);
 
   return <>
-    <div className="page-header">
-      <h1>Fila de pedidos</h1>
-      <div className="actions">
+    <CabecalhoPagina titulo="Fila de pedidos" descricao="Acompanhe as vendas de campo e de balcão."
+      acoes={<>
         <button type="button" className="secondary" disabled={carregando} onClick={() => void carregar()}>Atualizar fila</button>
         {podeRegistrar && !novo && <button type="button" onClick={() => { setNovo(true); setConfirmado(null); }}>Novo pedido de balcão</button>}
-      </div>
-    </div>
+      </>} />
     {confirmado !== null && <p className="status confirmed" role="status">Pedido nº {confirmado} registrado.</p>}
     {novo && <PedidoBalcao usuarioId={usuarioId} onCancel={() => setNovo(false)} onSaved={(numero) => {
       setNovo(false);
@@ -59,7 +58,8 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar }
     }} />}
     {erro && <p className="erro" role="alert">{erro}</p>}
     {carregando && <p className="status" role="status">Carregando pedidos…</p>}
-    {!carregando && !erro && pedidos.length === 0 && <p className="panel">A fila ainda está vazia.</p>}
+    {!carregando && !erro && pedidos.length === 0 &&
+      <EstadoVazio titulo="A fila ainda está vazia." descricao="Os pedidos registrados pelo vendedor ou no balcão aparecem aqui." />}
     {pedidos.length > 0 && <div className="fila">
       <div className="fila-head" aria-hidden="true"><span>Pedido</span><span>Supermercado</span><span>Origem</span><span>Responsável</span><span>Fechamento</span></div>
       {pedidos.map((pedido) => {
@@ -78,7 +78,7 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar }
         </summary>
         <div className="pedido-detail">
           {pedido.retiradaImediata && <p className="retirada">Retirada imediata no balcão</p>}
-          <table aria-label="Itens vigentes">
+          <table className="itens-pedido" aria-label="Itens vigentes">
             <thead><tr><th scope="col">Apresentação</th><th scope="col">Quantidade</th><th scope="col">Preço unitário</th></tr></thead>
             <tbody>{pedido.itens.map((item) => <tr key={item.apresentacaoId}>
               <td>{item.apresentacao}</td>
