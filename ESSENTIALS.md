@@ -1,6 +1,6 @@
 # Casa das Amêndoas
 
-## Estado em 28/11/2026
+## Estado em 29/11/2026
 
 O cliente está validando a primeira miniversão em HML. A rodada cobre o pedido offline, a fila comum, o estoque por lote, o despacho, a entrega e a devolução. O aceite no aparelho e os resultados por cenário ainda estão pendentes.
 
@@ -19,7 +19,11 @@ Ainda em 28/11/2026, Ismael pediu nesta conversa que **Editar produto** também 
 
 A foto é opcional e fica no MariaDB, incluída no backup do banco. O cadastro mostra a prévia e a ficha permite trocar ou remover a foto. O servidor verifica o arquivo original (JPEG, PNG ou WebP de até 5 MB e 16 megapixels) e salva uma versão WebP com até 1.200 px por lado. O próximo passo é o aceite em DSV nas duas Issues. [ADM #27](https://github.com/ismaelsouza/amendoas-adm/issues/27)
 
-Em 28/11/2026, Ismael pediu nesta conversa para seguir com o próximo item do catálogo, a [ADM #25](https://github.com/ismaelsouza/amendoas-adm/issues/25). **Produtos** aceita parte do nome do produto ou da apresentação, sem diferença de maiúsculas ou acentos, e exibe até 12 fichas por página. Trocar de página mantém o filtro. Submeter ou limpar a busca volta à primeira página. A implementação aguarda revisão e aceite em DSV.
+Em 29/11/2026, Ismael [confirmou o aceite em DSV da ADM #25](https://github.com/ismaelsouza/amendoas-adm/issues/25#issuecomment-7247871240). **Produtos** aceita parte do nome do produto ou da apresentação, sem distinguir maiúsculas ou acentos, e exibe até 12 fichas por página. Trocar de página mantém o filtro. Submeter ou limpar a busca volta à primeira página.
+
+Em 29/11/2026, Ismael pediu que o reCAPTCHA da [ADM #23](https://github.com/ismaelsouza/amendoas-adm/issues/23) ficasse desligado em DSV para os testes internos. HML continua com a proteção ativa. Restaurar a configuração de DSV antes de promover o catálogo para HML.
+
+O [PR #33](https://github.com/ismaelsouza/amendoas-adm/pull/33) aplica os cabeçalhos e estados de Produtos a Pedidos, Estoque, Cadastros e Usuários para a [ADM #28](https://github.com/ismaelsouza/amendoas-adm/issues/28), conforme a proposta visual do [PR #21](https://github.com/ismaelsouza/amendoas-adm/pull/21). A conciliação com `develop` mantém a busca e a paginação de Produtos. O próximo passo é revisar e publicar em DSV para aceite.
 
 <details>
 <summary>Registro histórico de 24/11/2026</summary>

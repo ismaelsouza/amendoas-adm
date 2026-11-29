@@ -6,6 +6,7 @@ import {
 } from '../../../contracts/catalogo.js';
 import type { CatalogoProdutos, ConsultaProdutos } from '../../../contracts/catalogo.js';
 import { api, json } from '../../shared/api/index.js';
+import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
 import { CamposApresentacao, lerApresentacao, rotulosUnidade } from './campos-apresentacao.js';
 import { EditarProduto } from './editar-produto.js';
 import { Miniatura, motivoFotoInvalida, SeletorFoto, uploadFoto, urlFoto } from './foto.js';
@@ -195,13 +196,11 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
   }
 
   return <>
-    <header className="page-header">
-      <div><h1 ref={titulo} tabIndex={-1}>Produtos</h1><p>Cadastre produtos, fotos e preços padrão por apresentação.</p></div>
-      <button ref={botaoNovo} type="button" aria-expanded={mostraFormulario} disabled={emEdicao !== undefined} onClick={() => {
+    <CabecalhoPagina titulo="Produtos" descricao="Cadastre produtos, fotos e preços padrão por apresentação." tituloRef={titulo}
+      acoes={<button ref={botaoNovo} type="button" aria-expanded={mostraFormulario} disabled={emEdicao !== undefined} onClick={() => {
         setMensagem('');
         setMostraFormulario(true);
-      }}>Novo produto</button>
-    </header>
+      }}>Novo produto</button>} />
     {mostraFormulario && <FormularioProduto chave={chave} aoCancelar={() => {
       fecharFormulario();
       void carregar(consulta);
@@ -244,13 +243,10 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
       <p className="erro" role="alert">{erro}</p>
       <button type="button" className="secondary" onClick={() => void carregar(consulta)}>Tentar novamente</button>
     </> : carregando || catalogo === null ? <p className="status" role="status">Carregando produtos…</p>
-      : catalogo.total === 0 ? <div className="panel produtos-vazio" role="status">
-        {consulta.busca ? <>
-          <h2>Nenhum produto encontrado</h2><p>Tente outro nome ou limpe a busca.</p>
-        </> : <>
-          <h2>Nenhum produto cadastrado</h2><p>Cadastre um produto para adicioná-lo ao catálogo.</p>
-        </>}
-      </div> : <ul className="produtos-grade" aria-label="Catálogo de produtos">
+      : catalogo.total === 0 ? <EstadoVazio
+        titulo={consulta.busca ? 'Nenhum produto encontrado' : 'Nenhum produto cadastrado'}
+        descricao={consulta.busca ? 'Tente outro nome ou limpe a busca.' : 'Cadastre um produto para adicioná-lo ao catálogo.'} />
+      : <ul className="produtos-grade" aria-label="Catálogo de produtos">
         {catalogo.produtos.map((produto) => {
           const nome = produto.nome.trim() || `Produto #${produto.id}`;
           const foto = urlFoto(produto.id, produto.fotoVersao);
