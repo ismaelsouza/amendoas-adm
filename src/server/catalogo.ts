@@ -1,32 +1,65 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
-import type { EditarProduto, NovoProduto, Produto } from '../contracts/catalogo.js';
+import type { CatalogoProdutos, ConsultaProdutos, EditarProduto, NovoProduto, Produto } from '../contracts/catalogo.js';
 import { salvarFoto } from './fotos-produto.js';
 import type { FotoProduto } from './fotos-produto.js';
 import { isDuplicate } from './orders.js';
 
 type Apresentacao = Produto['apresentacoes'][number];
 const camposApresentacao = 'a.id, a.apresentacao AS nome, a.unidade, a.preco_padrao_centavos AS precoPadraoCentavos';
+const produtosPorPagina = 12;
+const ordemProdutos = 'p.nome COLLATE utf8mb4_unicode_ci, p.id';
 
 function hash(dados: unknown): string {
   return createHash('sha256').update(JSON.stringify(dados)).digest('hex');
 }
 
-export async function listarProdutos(db: Pool): Promise<Produto[]> {
+export async function listarProdutos(db: Pool, consulta: ConsultaProdutos): Promise<CatalogoProdutos> {
   type Linha = Apresentacao & { produtoId: number; nomeProduto: string; versao: number; fotoVersao: string | null };
-  const linhas = await db.query<Linha[]>(`SELECT p.id AS produtoId, p.nome AS nomeProduto, p.versao, f.versao AS fotoVersao,
-    ${camposApresentacao}
-    FROM produtos p JOIN produtos_apresentacoes pa ON pa.produto_id = p.id
-    JOIN apresentacoes a ON a.id = pa.apresentacao_id
-    LEFT JOIN produtos_fotos f ON f.produto_id = p.id
-    ORDER BY p.nome, p.id, a.id`);
-  const produtos = new Map<number, Produto>();
-  for (const { produtoId, nomeProduto, versao, fotoVersao, ...apresentacao } of linhas) {
-    const atual = produtos.get(produtoId);
-    if (atual) atual.apresentacoes.push(apresentacao);
-    else produtos.set(produtoId, { id: produtoId, nome: nomeProduto, versao, fotoVersao, apresentacoes: [apresentacao] });
+  const termo = consulta.busca.normalize('NFD').replace(/\p{M}+/gu, '');
+  const padrao = `%${termo.replace(/[!%_]/g, '!$&')}%`;
+  const marcas = '\\p{M}+';
+  const filtro = `FROM produtos p WHERE EXISTS (
+    SELECT 1 FROM produtos_apresentacoes pa WHERE pa.produto_id = p.id
+  ) ${consulta.busca ? `AND (
+    REGEXP_REPLACE(p.nome, ?, '') COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'
+    OR EXISTS (
+      SELECT 1 FROM produtos_apresentacoes pa JOIN apresentacoes a ON a.id = pa.apresentacao_id
+      WHERE pa.produto_id = p.id AND REGEXP_REPLACE(a.apresentacao, ?, '') COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'
+    )
+  )` : ''}`;
+  const parametros = consulta.busca ? [marcas, padrao, marcas, padrao] : [];
+  const conexao = await db.getConnection();
+  try {
+    // A contagem e a página precisam enxergar o mesmo catálogo durante uma edição concorrente.
+    await conexao.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    await conexao.query('START TRANSACTION READ ONLY');
+    const [contagem] = await conexao.query<[{ total: bigint }]>(`SELECT COUNT(*) AS total ${filtro}`, parametros);
+    const total = Number(contagem.total);
+    const totalPaginas = Math.max(1, Math.ceil(total / produtosPorPagina));
+    const pagina = Math.min(consulta.pagina, totalPaginas);
+    const linhas = await conexao.query<Linha[]>(`SELECT p.id AS produtoId, p.nome AS nomeProduto, p.versao, f.versao AS fotoVersao,
+      ${camposApresentacao}
+      FROM (SELECT p.id ${filtro} ORDER BY ${ordemProdutos} LIMIT ? OFFSET ?) selecionados
+      JOIN produtos p ON p.id = selecionados.id
+      JOIN produtos_apresentacoes pa ON pa.produto_id = p.id
+      JOIN apresentacoes a ON a.id = pa.apresentacao_id
+      LEFT JOIN produtos_fotos f ON f.produto_id = p.id
+      ORDER BY ${ordemProdutos}, a.id`, [...parametros, produtosPorPagina, (pagina - 1) * produtosPorPagina]);
+    await conexao.commit();
+    const produtos = new Map<number, Produto>();
+    for (const { produtoId, nomeProduto, versao, fotoVersao, ...apresentacao } of linhas) {
+      const atual = produtos.get(produtoId);
+      if (atual) atual.apresentacoes.push(apresentacao);
+      else produtos.set(produtoId, { id: produtoId, nome: nomeProduto, versao, fotoVersao, apresentacoes: [apresentacao] });
+    }
+    return { produtos: Array.from(produtos.values()), total, pagina, totalPaginas };
+  } catch (error) {
+    await conexao.rollback();
+    throw error;
+  } finally {
+    conexao.release();
   }
-  return Array.from(produtos.values());
 }
 
 async function acrescentarApresentacao(
@@ -95,8 +128,11 @@ export async function editarProduto(
     }
     await conexao.query('UPDATE produtos SET nome = ?, versao = versao + 1 WHERE id = ?', [edicao.nome, id]);
     for (const item of edicao.apresentacoes) {
-      await conexao.query('UPDATE apresentacoes SET preco_padrao_centavos = ? WHERE id = ?',
-        [item.precoPadraoCentavos, item.id]);
+      await conexao.query(
+        `UPDATE apresentacoes SET apresentacao = COALESCE(?, apresentacao),
+          preco_padrao_centavos = COALESCE(?, preco_padrao_centavos) WHERE id = ?`,
+        [item.nome ?? null, item.precoPadraoCentavos ?? null, item.id],
+      );
     }
     if (edicao.novaApresentacao) await acrescentarApresentacao(conexao, id, edicao.novaApresentacao);
     await conexao.commit();

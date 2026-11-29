@@ -127,17 +127,21 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
   const original = migrados.find((produto) => produto.apresentacoes[0].id === legado[0]);
   const rota = `/produtos/${original.id}`;
   const nomeEditado = `${nome} atualizado`;
+  const apresentacaoRenomeada = `${nome} pacote tradicional`;
   const novaApresentacao = { nome: `${nome} 250 g`, unidade: 'pacote', precoPadraoCentavos: 1225 };
   const edicao = {
     versao: original.versao, nome: nomeEditado,
-    apresentacoes: [{ id: legado[0], precoPadraoCentavos: 2150 }], novaApresentacao,
+    apresentacoes: [{ id: legado[0], nome: apresentacaoRenomeada, precoPadraoCentavos: 2150 }], novaApresentacao,
   };
   const editar = (body, credencial = admin) => request(rota, { method: 'PATCH', credencial, body });
   assert.equal((await editar(edicao, estoque)).status, 403);
   assert.equal((await editar(edicao, vendedor)).status, 403);
   assert.equal((await editar({ ...edicao, novaApresentacao: { ...novaApresentacao, precoPadraoCentavos: -1 } })).status, 400);
   assert.equal((await editar({
-    ...edicao, apresentacoes: [...edicao.apresentacoes, { id: legado[1], precoPadraoCentavos: 2150 }],
+    ...edicao, apresentacoes: [{ ...edicao.apresentacoes[0], nome: '   ' }],
+  })).status, 400);
+  assert.equal((await editar({
+    ...edicao, apresentacoes: [...edicao.apresentacoes, { id: legado[1], nome: apresentacaoRenomeada }],
   })).status, 422);
   assert.deepEqual((await listar()).find((produto) => produto.id === original.id), original);
   const concorrentes = await Promise.all([editar(edicao), editar(edicao)]);
@@ -146,11 +150,22 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
   assert.equal(editado.nome, nomeEditado);
   assert.equal(editado.versao, original.versao + 1);
   assert.equal(editado.apresentacoes.length, 2);
-  assert.deepEqual(editado.apresentacoes[0], { ...original.apresentacoes[0], precoPadraoCentavos: 2150 });
+  assert.deepEqual(editado.apresentacoes[0], {
+    ...original.apresentacoes[0], nome: apresentacaoRenomeada, precoPadraoCentavos: 2150,
+  });
   const [, { id: novaApresentacaoId, ...novaRegistrada }] = editado.apresentacoes;
   assert.deepEqual(novaRegistrada, novaApresentacao);
   assert.equal((await editar({ ...edicao, nome: 'Nome desatualizado' })).status, 409);
   assert.deepEqual((await listar()).find((produto) => produto.id === original.id), editado);
+  for (const [rota, credencial] of [
+    ['/cadastros/balcao', admin], ['/estoque/apresentacoes', estoque], ['/cadastros/campo/catalogo', vendedor],
+  ]) {
+    const resultado = await request(rota, { credencial });
+    assert.equal(resultado.status, 200);
+    const item = (await resultado.json()).apresentacoes.find((item) => item.id === legado[0]);
+    assert.equal(item?.apresentacao, apresentacaoRenomeada);
+    assert.equal(item?.unidade, 'pacote');
+  }
   const saldoNova = await request(`/estoque/saldos/${novaApresentacaoId}`, { credencial: estoque });
   assert.equal(saldoNova.status, 200);
   assert.equal(Number((await saldoNova.json()).totalFisico), 0);
@@ -168,7 +183,9 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
   assert.equal(reenvio.status, 200);
   assert.deepEqual(await reenvio.json(), reciboOffline);
   const pedidoOffline = await request(`/pedidos/campo/${reciboOffline.numero}`, { credencial: vendedor });
-  assert.equal((await pedidoOffline.json()).itens[0].precoUnitarioCentavos, 1700);
+  const [itemOffline] = (await pedidoOffline.json()).itens;
+  assert.equal(itemOffline.precoUnitarioCentavos, 1700);
+  assert.equal(itemOffline.apresentacao, nome);
   const { insertId: clienteSemNegociacao } = await db.query('INSERT INTO clientes (nome) VALUES (?)', ['Supermercado fictício']);
   const primeiraSincronizacaoTardia = await request('/pedidos/campo', {
     credencial: vendedor,
@@ -188,8 +205,21 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
   assert.equal(fila.status, 200);
   const pedido = (await fila.json()).pedidos.find((item) => item.numero === numero);
   assert.equal(pedido.itens[0].apresentacaoId, legado[0]);
+  assert.equal(pedido.itens[0].apresentacao, nome);
   assert.equal(pedido.itens[0].precoUnitarioCentavos, 1835);
   assert.equal(pedido.itens[0].quantidade, '2');
+
+  const nomePacoteEditado = `${nome} pacote de 250 g`;
+  assert.equal((await editar({
+    nome: nomeEditado,
+    versao: editado.versao,
+    apresentacoes: [{ id: legado[0], precoPadraoCentavos: 0 }, { id: novaApresentacaoId, nome: ` ${nomePacoteEditado} ` }],
+  })).status, 204);
+  const fichaRenomeada = (await listar()).find((produto) => produto.id === original.id);
+  assert.deepEqual(fichaRenomeada.apresentacoes, [
+    { ...editado.apresentacoes[0], precoPadraoCentavos: 0 },
+    { ...editado.apresentacoes[1], nome: nomePacoteEditado },
+  ]);
 
   async function imagem(formato, largura = 24, altura = 24) {
     return sharp({ create: { width: largura, height: altura, channels: 3, background: '#ac6723' } })
@@ -254,4 +284,54 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
   assert.equal((await excluirFoto()).status, 204);
   assert.equal((await consultarFoto()).status, 404);
   assert.equal((await listar()).find((produto) => produto.id === comFoto.id).fotoVersao, null);
+
+  await t.test('busca por produto e apresentação e pagina fichas completas em ordem estável', async () => {
+    const sufixo = randomBytes(6).toString('hex');
+    const termo = `acai ${sufixo}`;
+    const mesmoNome = `Açaí ${sufixo}`;
+    const fichas = [];
+    for (let indice = 0; indice < 13; indice++) {
+      const resposta = await request('/produtos', {
+        credencial: admin, body: {
+          cadastroId: randomUUID(),
+          nome: indice === 0 ? mesmoNome.normalize('NFD') : mesmoNome,
+          apresentacao: { nome: 'A granel', unidade: 'kg', precoPadraoCentavos: 1200 },
+        },
+      });
+      assert.equal(resposta.status, 201);
+      fichas.push((await resposta.json()).id);
+    }
+    const cadastro = await request('/produtos', { credencial: admin, body: {
+      cadastroId: randomUUID(), nome: `Xarope fictício ${sufixo}`,
+      apresentacao: { nome: `Garrafa de ${mesmoNome} 100%`, unidade: 'caixa', precoPadraoCentavos: 900 },
+    } });
+    assert.equal(cadastro.status, 201);
+    const { id } = await cadastro.json();
+    assert.equal((await request(`/produtos/${id}`, { credencial: admin, method: 'PATCH', body: {
+      nome: `Xarope fictício ${sufixo}`, versao: 0, apresentacoes: [],
+      novaApresentacao: { nome: 'Garrafa de guaraná', unidade: 'caixa', precoPadraoCentavos: 1100 },
+    } })).status, 204);
+
+    async function consultar(busca, pagina = 1) {
+      const parametros = new URLSearchParams({ busca, pagina: String(pagina) });
+      const r = await request(`/produtos?${parametros}`, { credencial: admin });
+      assert.equal(r.status, 200);
+      return parse(catalogoProdutosSchema, await r.json());
+    }
+
+    const primeiraPagina = await consultar(` ${termo.toUpperCase()} `);
+    const segundaPagina = await consultar(termo, 2);
+    assert.deepEqual([primeiraPagina.pagina, primeiraPagina.total, primeiraPagina.totalPaginas], [1, 14, 2]);
+    assert.deepEqual([segundaPagina.pagina, segundaPagina.total, segundaPagina.totalPaginas], [2, 14, 2]);
+    assert.deepEqual(primeiraPagina.produtos.map((ficha) => ficha.id), fichas.slice(0, 12));
+    assert.deepEqual(segundaPagina.produtos.map((ficha) => ficha.id), [fichas[12], id]);
+    assert.equal(segundaPagina.produtos[1].apresentacoes.length, 2);
+    assert.deepEqual(await consultar(mesmoNome.normalize('NFD'), 3), segundaPagina);
+    assert.deepEqual((await consultar(`${termo} 100%`)).produtos.map((ficha) => ficha.id), [id]);
+    assert.deepEqual(await consultar('_'), { produtos: [], total: 0, pagina: 1, totalPaginas: 1 });
+    assert.ok((await consultar('')).total > 14);
+    assert.equal((await request('/produtos?pagina=0', { credencial: admin })).status, 400);
+    assert.equal((await request('/produtos?busca=a&busca=b', { credencial: admin })).status, 400);
+    assert.equal((await request('/produtos?busca=acai', { credencial: estoque })).status, 403);
+  });
 });

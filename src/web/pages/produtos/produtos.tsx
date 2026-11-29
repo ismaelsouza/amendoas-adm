@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { nullable, parse, safeParse, strictObject, transform, union, pipe } from 'valibot';
-import { catalogoProdutosSchema, novoProdutoSchema, produtoCadastradoSchema, versaoFotoSchema } from '../../../contracts/catalogo.js';
-import type { Produto } from '../../../contracts/catalogo.js';
+import {
+  catalogoProdutosSchema, limiteBuscaProdutos, novoProdutoSchema, produtoCadastradoSchema, versaoFotoSchema,
+} from '../../../contracts/catalogo.js';
+import type { CatalogoProdutos, ConsultaProdutos } from '../../../contracts/catalogo.js';
 import { api, json } from '../../shared/api/index.js';
 import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
 import { CamposApresentacao, lerApresentacao, rotulosUnidade } from './campos-apresentacao.js';
@@ -131,30 +133,55 @@ function FormularioProduto({ chave, aoSalvar, aoCancelar }: {
 
 export function Produtos({ usuarioId }: { usuarioId: number }) {
   const chave = `amendoas:novo-produto:${usuarioId}`;
-  const [produtos, setProdutos] = useState<Produto[] | null>(null);
+  const [catalogo, setCatalogo] = useState<CatalogoProdutos | null>(null);
+  const [consulta, setConsulta] = useState<ConsultaProdutos>({ busca: '', pagina: 1 });
+  const [termo, setTermo] = useState('');
+  const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [mensagem, setMensagem] = useState('');
-  const [versao, setVersao] = useState(0);
   const [mostraFormulario, setMostraFormulario] = useState(() => recuperarCadastro(chave) !== null);
   const [edicaoId, setEdicaoId] = useState<number | null>(null);
+  const requisicao = useRef<AbortController | null>(null);
   const botaoNovo = useRef<HTMLButtonElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
-  const emEdicao = produtos?.find((produto) => produto.id === edicaoId);
+  const campoBusca = useRef<HTMLInputElement>(null);
+  const emEdicao = catalogo?.produtos.find((produto) => produto.id === edicaoId);
+  const editando = mostraFormulario || emEdicao !== undefined;
+  const paginacaoBloqueada = carregando || Boolean(erro) || editando;
 
-  useEffect(() => {
-    const consulta = new AbortController();
-    void api('/produtos', (valor) => parse(catalogoProdutosSchema, valor), { signal: consulta.signal }).then((resultado) => {
-      if (consulta.signal.aborted) return;
-      if (resultado.success) setProdutos(resultado.data.produtos);
-      else setErro(resultado.mensagem);
-    });
-    return () => consulta.abort();
-  }, [versao]);
-
-  function atualizar() {
+  const carregar = useCallback(async (consultaSolicitada: ConsultaProdutos) => {
+    requisicao.current?.abort();
+    const controller = new AbortController();
+    requisicao.current = controller;
+    setConsulta(consultaSolicitada);
+    setCarregando(true);
     setErro('');
-    setProdutos(null);
-    setVersao((atual) => atual + 1);
+    const params = new URLSearchParams({ busca: consultaSolicitada.busca, pagina: String(consultaSolicitada.pagina) });
+    const resultado = await api(`/produtos?${params}`, (valor) => parse(catalogoProdutosSchema, valor), { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    if (resultado.success) {
+      setCatalogo(resultado.data);
+      setConsulta({ busca: consultaSolicitada.busca, pagina: resultado.data.pagina });
+    } else {
+      setErro(resultado.mensagem);
+    }
+    setCarregando(false);
+  }, []);
+  useEffect(() => {
+    void carregar({ busca: '', pagina: 1 });
+    return () => requisicao.current?.abort();
+  }, [carregar]);
+
+  function pesquisar(busca: string) {
+    setTermo(busca);
+    setCatalogo(null);
+    setMensagem('');
+    void carregar({ busca: busca.trim(), pagina: 1 });
+  }
+
+  function trocarPagina(pagina: number) {
+    if (paginacaoBloqueada || !catalogo || pagina < 1 || pagina > catalogo.totalPaginas) return;
+    void carregar({ busca: consulta.busca, pagina });
   }
 
   function fecharFormulario() {
@@ -164,7 +191,7 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
 
   function fecharEdicao() {
     setEdicaoId(null);
-    atualizar();
+    void carregar(consulta);
     titulo.current?.focus();
   }
 
@@ -176,27 +203,51 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
       }}>Novo produto</button>} />
     {mostraFormulario && <FormularioProduto chave={chave} aoCancelar={() => {
       fecharFormulario();
-      atualizar();
+      void carregar(consulta);
     }} aoSalvar={(nome) => {
       fecharFormulario();
       setMensagem(`Produto ${nome} cadastrado.`);
-      atualizar();
+      void carregar(consulta);
     }} />}
     {emEdicao && <EditarProduto key={emEdicao.id} produto={emEdicao} aoFechar={fecharEdicao}
       aoSalvar={(nome) => {
         fecharEdicao();
         setMensagem(`Produto ${nome} atualizado.`);
       }}
-      aoAtualizarFoto={(fotoVersao) => setProdutos((atual) => atual?.map((produto) =>
-        produto.id === emEdicao.id ? { ...produto, fotoVersao } : produto) ?? null)} />}
+      aoAtualizarFoto={(fotoVersao) => setCatalogo((atual) => atual && {
+        ...atual,
+        produtos: atual.produtos.map((produto) => produto.id === emEdicao.id ? { ...produto, fotoVersao } : produto),
+      })} />}
     <div role="status">{mensagem && <p className="confirmed">{mensagem}</p>}</div>
+    <form className="panel produto-busca" role="search" aria-label="Catálogo de produtos"
+      onSubmit={(evento) => { evento.preventDefault(); pesquisar(termo); }}>
+      <fieldset disabled={editando}>
+        <label>Nome do produto ou da apresentação
+          <input ref={campoBusca} type="search" value={termo} maxLength={limiteBuscaProdutos}
+            placeholder="Ex.: castanha ou pacote 250 g" onChange={(evento) => {
+              const texto = evento.target.value;
+              if (!texto && consulta.busca) pesquisar('');
+              else setTermo(texto);
+            }} />
+        </label>
+        <div className="actions">
+          <button type="submit">Buscar</button>
+          <button type="button" className="secondary" disabled={!termo && !consulta.busca} onClick={() => {
+            pesquisar('');
+            campoBusca.current?.focus();
+          }}>Limpar busca</button>
+        </div>
+      </fieldset>
+    </form>
     {erro ? <>
       <p className="erro" role="alert">{erro}</p>
-      <button type="button" className="secondary" onClick={atualizar}>Tentar novamente</button>
-    </> : produtos === null ? <p className="status" role="status">Carregando produtos…</p>
-      : produtos.length === 0 ? <EstadoVazio titulo="Nenhum produto cadastrado" descricao="Cadastre um produto para adicioná-lo ao catálogo." />
-        : <ul className="produtos-grade" aria-label="Catálogo de produtos">
-        {produtos.map((produto) => {
+      <button type="button" className="secondary" onClick={() => void carregar(consulta)}>Tentar novamente</button>
+    </> : carregando || catalogo === null ? <p className="status" role="status">Carregando produtos…</p>
+      : catalogo.total === 0 ? <EstadoVazio
+        titulo={consulta.busca ? 'Nenhum produto encontrado' : 'Nenhum produto cadastrado'}
+        descricao={consulta.busca ? 'Tente outro nome ou limpe a busca.' : 'Cadastre um produto para adicioná-lo ao catálogo.'} />
+      : <ul className="produtos-grade" aria-label="Catálogo de produtos">
+        {catalogo.produtos.map((produto) => {
           const nome = produto.nome.trim() || `Produto #${produto.id}`;
           const foto = urlFoto(produto.id, produto.fotoVersao);
           return <li key={produto.id}>
@@ -218,12 +269,26 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
                 </div>)}
               </dl>
               <div className="produto-ficha-acoes">
-                <button type="button" className="secondary" disabled={mostraFormulario || emEdicao !== undefined}
+                <button type="button" className="secondary" disabled={editando}
                   onClick={() => { setMensagem(''); setEdicaoId(produto.id); }}>Editar produto</button>
               </div>
             </details>
           </li>;
         })}
       </ul>}
+    {catalogo && catalogo.total > 0 && <nav className="produtos-paginacao" aria-label="Páginas do catálogo">
+      <p role="status">
+        <strong>{catalogo.total} {catalogo.total === 1 ? 'produto' : 'produtos'}</strong>
+        {' · '}Página {catalogo.pagina} de {catalogo.totalPaginas}
+      </p>
+      <div className="actions">
+        <button type="button" className="secondary"
+          aria-disabled={paginacaoBloqueada || catalogo.pagina <= 1}
+          onClick={() => trocarPagina(catalogo.pagina - 1)}>Anterior</button>
+        <button type="button" className="secondary"
+          aria-disabled={paginacaoBloqueada || catalogo.pagina >= catalogo.totalPaginas}
+          onClick={() => trocarPagina(catalogo.pagina + 1)}>Próxima</button>
+      </div>
+    </nav>}
   </>;
 }
