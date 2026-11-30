@@ -1,8 +1,8 @@
 # Casa das Amêndoas
 
-## Estado em 29/11/2026
+## Estado em 30/11/2026
 
-O cliente está validando a primeira miniversão em HML. A rodada cobre o pedido offline, a fila comum, o estoque por lote, o despacho, a entrega e a devolução. O aceite no aparelho e os resultados por cenário ainda estão pendentes.
+A primeira miniversão foi aceita em HML. A rodada cobriu o pedido offline, a fila comum, o estoque por lote, o despacho, a entrega e a devolução. A validação do novo layout da PWA em Android e iPhone físicos ainda está pendente.
 
 | Acompanhar | Issues |
 | --- | --- |
@@ -10,20 +10,20 @@ O cliente está validando a primeira miniversão em HML. A rodada cobre o pedido
 | Painel e API | [Especificação e subtarefas do ADM](https://github.com/ismaelsouza/amendoas-adm/issues/12) |
 | PWA e APK | [Especificação e subtarefas do App](https://github.com/ismaelsouza/amendoas-app/issues/1) |
 | CI/CD | [Fluxo de publicação](https://github.com/ismaelsouza/amendoas-adm/issues/11) |
+| Layout do administrativo | [Telas do Stitch e marca oficial](https://github.com/ismaelsouza/amendoas-adm/issues/39) |
+| Confirmação de pedidos de campo | [Confirmação manual no ADM](https://github.com/ismaelsouza/amendoas-adm/issues/40) |
 
 Os novos repositórios concentram as Issues e o histórico de decisões. `awaiting-homologation` identifica as entregas publicadas que aguardam aceite. Registre resultados nas Issues correspondentes, usando dados fictícios. Em paralelo, o trabalho novo segue em `feature/*` e `develop`, com deploy automático em DSV. A primeira promoção automatizada para HML passa por `release` após o aceite funcional em DSV.
 
-Em 28/11/2026, Ismael pediu nesta conversa que o cadastro de produtos já tivesse edição e foto. Em **Produtos**, só o administrador pode editar o nome, alterar preços padrão e acrescentar apresentações. As apresentações existentes mantêm a unidade e os vínculos. Uma ficha desatualizada é recusada sem gravar. [ADM #26](https://github.com/ismaelsouza/amendoas-adm/issues/26)
+O [glossário](GLOSSARY.md) consolida os termos já confirmados nas discussões. As decisões de [preservar a identidade da venda offline](docs/adr/0001-identidade-da-venda-offline.md) e [baixar na saída física sem reserva antecipada](docs/adr/0002-baixa-na-saida-fisica.md) têm registros próprios. Os termos de conversão, produção e financeiro descrevem o domínio das miniversões seguintes.
 
-Ainda em 28/11/2026, Ismael pediu nesta conversa que **Editar produto** também permita alterar o nome de uma apresentação existente. Isso substitui o campo somente para leitura da primeira entrega da [ADM #26](https://github.com/ismaelsouza/amendoas-adm/issues/26). O novo nome aparece no catálogo e os pedidos já registrados conservam o nome gravado na venda. A alteração segue para revisão e aceite em DSV.
+Na [saída física](https://github.com/ismaelsouza/amendoas-adm/issues/16), a API limita a remessa ao saldo dos lotes e ao que falta despachar. Estoque mostra o aviso **Falta para despacho**. O lembrete da [entrega parcial](https://github.com/ismaelsouza/amendoas-adm/issues/17) depende do calendário de dias úteis e dos destinatários. O perfil do entregador ainda precisa ser definido.
 
-A foto é opcional e fica no MariaDB, incluída no backup do banco. O cadastro mostra a prévia e a ficha permite trocar ou remover a foto. O servidor verifica o arquivo original (JPEG, PNG ou WebP de até 5 MB e 16 megapixels) e salva uma versão WebP com até 1.200 px por lado. O próximo passo é o aceite em DSV nas duas Issues. [ADM #27](https://github.com/ismaelsouza/amendoas-adm/issues/27)
+Em 30/11/2026, Ismael indicou nesta conversa as telas do Stitch e a prancha de marca para o ADM. A [ADM #39](https://github.com/ismaelsouza/amendoas-adm/issues/39) substitui a identidade provisória do painel pela marca oficial, usa fontes locais e adapta as telas para desktop e celular.
 
-Em 29/11/2026, Ismael [confirmou o aceite em DSV da ADM #25](https://github.com/ismaelsouza/amendoas-adm/issues/25#issuecomment-7247871240). **Produtos** aceita parte do nome do produto ou da apresentação, sem distinguir maiúsculas ou acentos, e exibe até 12 fichas por página. Trocar de página mantém o filtro. Submeter ou limpar a busca volta à primeira página.
+Em 30/11/2026, após relatar que a PWA exibia **Confirmado** ao receber o número do pedido, Ismael confirmou nesta conversa que novos pedidos de campo devem entrar como **Aguardando confirmação**. Administrador e gerente confirmam o pedido antes da saída física. O envio ainda sem resposta fica **Aguardando sincronização** no aparelho. A decisão substitui o uso de **Confirmado** como sinônimo de número recebido na [ADM #13](https://github.com/ismaelsouza/amendoas-adm/issues/13) e na [App #2](https://github.com/ismaelsouza/amendoas-app/issues/2). A migração mantém liberados os pedidos anteriores e não muda o balcão. [ADM #40](https://github.com/ismaelsouza/amendoas-adm/issues/40)
 
-Em 29/11/2026, Ismael pediu que o reCAPTCHA da [ADM #23](https://github.com/ismaelsouza/amendoas-adm/issues/23) ficasse desligado em DSV para os testes internos. HML continua com a proteção ativa. Restaurar a configuração de DSV antes de promover o catálogo para HML.
-
-O [PR #33](https://github.com/ismaelsouza/amendoas-adm/pull/33) aplica os cabeçalhos e estados de Produtos a Pedidos, Estoque, Cadastros e Usuários para a [ADM #28](https://github.com/ismaelsouza/amendoas-adm/issues/28), conforme a proposta visual do [PR #21](https://github.com/ismaelsouza/amendoas-adm/pull/21). A conciliação com `develop` mantém a busca e a paginação de Produtos. O próximo passo é revisar e publicar em DSV para aceite.
+Ismael autorizou publicar primeiro em DSV e depois em HML, com a API compatível antes da PWA em cada ambiente. O cliente validará a versão de HML.
 
 <details>
 <summary>Registro histórico de 24/11/2026</summary>

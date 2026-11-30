@@ -57,13 +57,18 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
   const balcao = await entrar('balcao');
   const vendedor = await entrar('vendedor', 'app');
   const item = (apresentacaoId, quantidade) => ({ apresentacaoId, quantidade, precoUnitarioCentavos: 1875 });
-  async function vender(itens, retirada = false) {
+  async function vender(itens, retirada = false, confirmar = true) {
     const body = { vendaId: randomUUID(), clienteId, fechadoEm: agora, itens, ...(retirada && { retiradaImediata: true }) };
     const resposta = await request(retirada ? '/pedidos/balcao' : '/pedidos/campo', {
       ...(retirada ? balcao : vendedor), body,
     });
     assert.equal(resposta.status, 201);
-    return (await resposta.json()).numero;
+    const { numero } = await resposta.json();
+    if (!retirada && confirmar) {
+      const r = await request(`/pedidos/${numero}/confirmacao`, { ...gerente, body: {} });
+      assert.equal(r.status, 204);
+    }
+    return numero;
   }
   async function receber(apresentacaoId, lotes) {
     const resposta = await request('/estoque/entradas', {
@@ -86,7 +91,7 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
     return resposta.json();
   };
 
-  const primeiro = await vender([item(pacote, '10')]);
+  const primeiro = await vender([item(pacote, '10')], false, false);
   const segundo = await vender([item(pacote, '10')]);
   assert.equal((await request(rota(primeiro))).status, 401);
   assert.equal((await request(rota(primeiro), balcao)).status, 403);
@@ -103,6 +108,14 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
   ]);
   const sugestao = await consultar(primeiro);
   const [a, b] = sugestao.itens[0].lotes;
+  const saidaAntesDaConfirmacao = await expedir(primeiro, corpoSaida([linha(a.loteId, '1')]));
+  assert.equal(saidaAntesDaConfirmacao.status, 409);
+  assert.match((await saidaAntesDaConfirmacao.json()).mensagem, /aguarda confirmação/);
+  assert.deepEqual((await consultar(primeiro)).saidas, []);
+  assert.equal((await consultar(primeiro)).itens[0].disponivel, '6');
+  assert.equal((await request(`/pedidos/campo/${primeiro}/entregas`, vendedor).then((r) => r.json())).aguardaConfirmacao, true);
+  assert.equal((await request(`/pedidos/${primeiro}/confirmacao`, { ...gerente, body: {} })).status, 204);
+  assert.equal((await request(`/pedidos/campo/${primeiro}/entregas`, vendedor).then((r) => r.json())).aguardaConfirmacao, false);
   assert.deepEqual(sugestao.itens[0].lotes.map(({ codigo, disponivel, sugerida }) => ({ codigo, disponivel, sugerida })), [
     { codigo: 'A17', disponivel: '2', sugerida: '2' },
     { codigo: 'B24', disponivel: '4', sugerida: '4' },

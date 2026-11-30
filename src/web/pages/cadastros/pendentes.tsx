@@ -3,12 +3,13 @@ import { parse } from 'valibot';
 import { cadastrosPendentesSchema, totalCadastrosPendentesSchema } from '../../../contracts/field-customers.js';
 import type { ClientePendente } from '../../../contracts/field-customers.js';
 import { api, json } from '../../shared/api/index.js';
+import { Icone } from '../../shared/ui/icone.js';
 import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
 
 const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 
-export function useTotalCadastrosPendentes(autorizado: boolean): { total: number; atualizar(): void } {
-  const [total, setTotal] = useState(0);
+export function useTotalCadastrosPendentes(autorizado: boolean): { total: number | null; atualizar(): void } {
+  const [total, setTotal] = useState<number | null>(null);
   const requisicao = useRef<AbortController | null>(null);
   const atualizar = useCallback(() => {
     if (!autorizado) return;
@@ -18,11 +19,14 @@ export function useTotalCadastrosPendentes(autorizado: boolean): { total: number
     void api('/cadastros/conferencia/total', (value) => parse(totalCadastrosPendentesSchema, value), {
       signal: controller.signal,
     }).then((r) => {
-      if (r.success && !controller.signal.aborted) setTotal(r.data.total);
+      if (!controller.signal.aborted) setTotal(r.success ? r.data.total : null);
     });
   }, [autorizado]);
   useEffect(() => {
-    if (!autorizado) return;
+    if (!autorizado) {
+      setTotal(null);
+      return;
+    }
     atualizar();
     window.addEventListener('focus', atualizar);
     const busca = window.setInterval(atualizar, 30_000);
@@ -32,7 +36,7 @@ export function useTotalCadastrosPendentes(autorizado: boolean): { total: number
       requisicao.current?.abort();
     };
   }, [autorizado, atualizar]);
-  return { total: autorizado ? total : 0, atualizar };
+  return { total: autorizado ? total : null, atualizar };
 }
 
 function Ficha({ cliente, ocupado, aoConferir }: { cliente: ClientePendente; ocupado: boolean; aoConferir(): void }) {
@@ -40,19 +44,24 @@ function Ficha({ cliente, ocupado, aoConferir }: { cliente: ClientePendente; ocu
   const documento = cnpj.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5');
   const cep = endereco.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2');
   return <article className="panel ficha-cadastro">
-    <h2>{cliente.nome}</h2>
-    <p>Cadastrado por {cliente.vendedor} em <time dateTime={cliente.cadastradoEm}>
-      {dataHora.format(new Date(cliente.cadastradoEm))}</time>.</p>
+    <header className="ficha-cadastro-topo">
+      <Icone nome="cadastros" /><span className="etiqueta etiqueta-pendente">Pendente de conferência</span>
+      <h2>{cliente.nome}</h2>
+    </header>
     <dl>
-      <dt>CNPJ</dt><dd>{documento}</dd>
-      <dt>Telefone</dt><dd>{`(${telefone.slice(0, 2)}) ${telefone.slice(2, -4)}-${telefone.slice(-4)}`}</dd>
-      <dt>Endereço</dt><dd>
+      <div><dt>CNPJ</dt><dd>{documento}</dd></div>
+      <div><dt>Telefone</dt><dd>{`(${telefone.slice(0, 2)}) ${telefone.slice(2, -4)}-${telefone.slice(-4)}`}</dd></div>
+      <div className="ficha-endereco"><dt>Endereço</dt><dd>
         <div>{endereco.logradouro}, {endereco.numero ?? 'sem número'}</div>
         {endereco.complemento && <div>{endereco.complemento}</div>}
         <div>{endereco.bairro} · {endereco.municipio}/{endereco.uf} · CEP {cep}</div>
-      </dd>
+      </dd></div>
     </dl>
-    <button type="button" disabled={ocupado} onClick={aoConferir}>Marcar como conferido</button>
+    <footer>
+      <p>Cadastrado por <strong>{cliente.vendedor}</strong> em <time dateTime={cliente.cadastradoEm}>
+        {dataHora.format(new Date(cliente.cadastradoEm))}</time>.</p>
+      <button type="button" disabled={ocupado} onClick={aoConferir}>Marcar como conferido</button>
+    </footer>
   </article>;
 }
 

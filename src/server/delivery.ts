@@ -32,8 +32,9 @@ export async function consultarEntregas(db: Pool, pedidoNumero: number, vendedor
   const c = await db.getConnection();
   try {
     await c.beginTransaction();
-    const [pedido] = await c.query<{ numero: number }[]>(
-      `SELECT numero FROM pedidos WHERE numero = ? ${vendedorId === undefined ? '' : "AND usuario_id = ? AND origem = 'campo'"}`,
+    const [pedido] = await c.query<{ aguardaConfirmacao: number }[]>(
+      `SELECT aguarda_confirmacao AS aguardaConfirmacao FROM pedidos WHERE numero = ?
+       ${vendedorId === undefined ? '' : "AND usuario_id = ? AND origem = 'campo'"}`,
       vendedorId === undefined ? [pedidoNumero] : [pedidoNumero, vendedorId],
     );
     if (!pedido) {
@@ -111,7 +112,8 @@ export async function consultarEntregas(db: Pool, pedidoNumero: number, vendedor
         pendenteDespacho: exibir(pendenteDeDespacho({ ...saldo, reposicao: exibir(reposicao) })),
         pendenteRecebimento: exibir(qtd - recebida - cancelada) };
     });
-    return { pedidoNumero, situacao: situacaoDosItens(itens), remessas, itens, cancelamentos };
+    return { pedidoNumero, situacao: situacaoDosItens(itens), aguardaConfirmacao: Boolean(pedido.aguardaConfirmacao),
+      remessas, itens, cancelamentos };
   } catch (error) {
     await c.rollback();
     throw error;
@@ -134,7 +136,8 @@ function situacaoDosItens(itens: Entregas['itens']): Entregas['situacao'] {
 
 export function resumoParaVendedor(entrega: Entregas) {
   return {
-    pedidoNumero: entrega.pedidoNumero, situacao: entrega.situacao, itens: entrega.itens,
+    pedidoNumero: entrega.pedidoNumero, situacao: entrega.situacao, aguardaConfirmacao: entrega.aguardaConfirmacao,
+    itens: entrega.itens,
     remessas: entrega.remessas.map(({ recebimento, ...remessa }) => ({
       ...remessa, recebimento: recebimento && {
         confirmadoEm: recebimento.confirmadoEm,

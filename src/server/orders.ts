@@ -25,9 +25,9 @@ export async function registrarPedido(
 
     const insercao = await conexao.query<{ insertId: bigint; affectedRows: number }>(
       `INSERT INTO pedidos (venda_id, usuario_id, responsavel, cliente_id, cliente,
-        fechado_em, origem, retirada_imediata, conteudo_hash)
-       SELECT ?, ?, ?, id, nome, ?, ?, ?, ? FROM clientes WHERE id = ?`,
-      [venda.vendaId, usuario.id, usuario.nome, fechadoEm, origem, retiradaImediata, conteudo, venda.clienteId],
+        fechado_em, origem, retirada_imediata, conteudo_hash, aguarda_confirmacao)
+       SELECT ?, ?, ?, id, nome, ?, ?, ?, ?, ? FROM clientes WHERE id = ?`,
+      [venda.vendaId, usuario.id, usuario.nome, fechadoEm, origem, retiradaImediata, conteudo, origem === 'campo', venda.clienteId],
     );
     if (!insercao.affectedRows) {
       await conexao.rollback();
@@ -70,9 +70,26 @@ export async function registrarPedido(
   }
 }
 
-type PedidoRow = Omit<Pedido, 'itens' | 'retiradaImediata'> & { retiradaImediata: number };
+export async function confirmarPedidoCampo(db: Pool, numero: number, usuarioId: number, agora: Date): Promise<boolean> {
+  const atualizado = await db.query<{ affectedRows: number }>(
+    `UPDATE pedidos SET aguarda_confirmacao = FALSE, confirmado_em = ?, confirmado_por = ?
+     WHERE numero = ? AND origem = 'campo' AND aguarda_confirmacao`,
+    [agora.toISOString(), usuarioId, numero],
+  );
+  if (atualizado.affectedRows) return true;
+  const [pedido] = await db.query<{ numero: number }[]>(
+    "SELECT numero FROM pedidos WHERE numero = ? AND origem = 'campo'", [numero],
+  );
+  return Boolean(pedido);
+}
+
+type SituacaoRow = { aguardaConfirmacao: number };
+type PedidoRow = Omit<Pedido, 'itens' | 'retiradaImediata' | keyof SituacaoRow> & {
+  retiradaImediata: number;
+} & SituacaoRow;
 type ItemRow = Pedido['itens'][number] & { numero: number };
-const colunasPedido = 'numero, origem, responsavel, cliente, fechado_em AS fechadoEm, retirada_imediata AS retiradaImediata';
+const colunasPedido = `numero, origem, responsavel, cliente, fechado_em AS fechadoEm,
+  retirada_imediata AS retiradaImediata, aguarda_confirmacao AS aguardaConfirmacao`;
 
 export async function listarPedidos(db: Pool, antesDe?: number): Promise<{
   pedidos: PedidoFila[];
@@ -101,22 +118,26 @@ export async function consultarPedidoDoVendedor(db: Pool, usuarioId: number, num
   return pedido ?? null;
 }
 
+type PedidoDoVendedor = Pick<Pedido, 'numero' | 'cliente' | 'fechadoEm' | 'aguardaConfirmacao'>;
+
 export async function listarPedidosDoVendedor(db: Pool, usuarioId: number, antesDe?: number): Promise<{
-  pedidos: Pick<Pedido, 'numero' | 'cliente' | 'fechadoEm'>[]; proximoAntesDe: number | null;
+  pedidos: PedidoDoVendedor[]; proximoAntesDe: number | null;
 }> {
-  const pagina = await db.query<Pick<Pedido, 'numero' | 'cliente' | 'fechadoEm'>[]>(
-    `SELECT numero, cliente, fechado_em AS fechadoEm FROM pedidos
+  const pagina = await db.query<(Omit<PedidoDoVendedor, keyof SituacaoRow> & SituacaoRow)[]>(
+    `SELECT numero, cliente, fechado_em AS fechadoEm, aguarda_confirmacao AS aguardaConfirmacao FROM pedidos
      WHERE usuario_id = ? AND origem = 'campo' ${antesDe === undefined ? '' : 'AND numero < ?'}
      ORDER BY numero DESC LIMIT 51`,
     antesDe === undefined ? [usuarioId] : [usuarioId, antesDe],
   );
-  const pedidos = pagina.slice(0, 50);
+  const pedidos = pagina.slice(0, 50).map(({ aguardaConfirmacao, ...pedido }) => ({
+    ...pedido, aguardaConfirmacao: Boolean(aguardaConfirmacao),
+  }));
   return { pedidos, proximoAntesDe: pagina.length > pedidos.length ? pedidos.at(-1)?.numero ?? null : null };
 }
 
 async function carregarItens<T extends PedidoRow>(
   db: Pool, rows: T[],
-): Promise<(Omit<T, 'retiradaImediata'> & Pick<Pedido, 'retiradaImediata' | 'itens'>)[]> {
+): Promise<(Omit<T, 'retiradaImediata' | keyof SituacaoRow> & Pick<Pedido, 'retiradaImediata' | 'aguardaConfirmacao' | 'itens'>)[]> {
   if (rows.length === 0) return [];
   const numeros = rows.map((pedido) => pedido.numero);
   const itens = await db.query<ItemRow[]>(
@@ -127,9 +148,10 @@ async function carregarItens<T extends PedidoRow>(
     numeros,
   );
   const porPedido = Map.groupBy(itens, (item) => item.numero);
-  return rows.map(({ retiradaImediata, ...pedido }) => ({
+  return rows.map(({ retiradaImediata, aguardaConfirmacao, ...pedido }) => ({
     ...pedido,
     retiradaImediata: Boolean(retiradaImediata),
+    aguardaConfirmacao: Boolean(aguardaConfirmacao),
     itens: (porPedido.get(pedido.numero) ?? []).map(({ numero: _, ...item }) => ({
       ...item,
       quantidade: item.unidade === 'kg' ? item.quantidade : String(Number(item.quantidade)),

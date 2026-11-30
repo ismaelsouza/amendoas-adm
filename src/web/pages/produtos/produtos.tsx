@@ -250,29 +250,25 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
         {catalogo.produtos.map((produto) => {
           const nome = produto.nome.trim() || `Produto #${produto.id}`;
           const foto = urlFoto(produto.id, produto.fotoVersao);
+          const quantidade = produto.apresentacoes.length;
           return <li key={produto.id}>
-            <details className="produto-ficha">
-              <summary>
-                <Miniatura key={foto} url={foto} descricao={`Foto de ${nome}`} mini />
-                <div className="produto-resumo">
-                  <strong>{nome}</strong>
-                  <span>{produto.apresentacoes.map((item) => {
-                    const apresentacao = item.nome.trim();
-                    return !apresentacao || apresentacao === nome ? rotulosUnidade[item.unidade] : apresentacao;
-                  }).join(' · ')}</span>
-                </div>
-              </summary>
-              <dl aria-label={`Apresentações de ${nome}`}>
+            <article className="produto-ficha">
+              <Miniatura key={foto} url={foto} descricao={`Foto de ${nome}`} mini />
+              <header className="produto-resumo">
+                <h2>{nome}</h2>
+                <span>{quantidade} {quantidade === 1 ? 'apresentação' : 'apresentações'}</span>
+              </header>
+              <dl aria-label={`Preços padrão e apresentações de ${nome}`}>
                 {produto.apresentacoes.map((item) => <div key={item.id}>
-                  <dt>{item.nome.trim() || `Apresentação #${item.id}`}</dt>
-                  <dd>{rotulosUnidade[item.unidade]} · {dinheiro.format(item.precoPadraoCentavos / 100)}</dd>
+                  <dt>{item.nome.trim() || `Apresentação #${item.id}`}<small>{rotulosUnidade[item.unidade]}</small></dt>
+                  <dd>{dinheiro.format(item.precoPadraoCentavos / 100)}</dd>
                 </div>)}
               </dl>
               <div className="produto-ficha-acoes">
                 <button type="button" className="secondary" disabled={editando}
                   onClick={() => { setMensagem(''); setEdicaoId(produto.id); }}>Editar produto</button>
               </div>
-            </details>
+            </article>
           </li>;
         })}
       </ul>}

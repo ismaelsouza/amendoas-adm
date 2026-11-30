@@ -88,7 +88,9 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
 
   const detalhe = await request('/pedidos/campo/' + gravado.numero, { token });
   assert.equal(detalhe.status, 200);
-  assert.equal((await detalhe.json()).numero, gravado.numero);
+  const recebido = await detalhe.json();
+  assert.equal(recebido.numero, gravado.numero);
+  assert.equal(recebido.aguardaConfirmacao, true, 'Receber o pedido não o confirma no ADM.');
   assert.equal((await request('/pedidos/campo/' + gravado.numero, { token: outroToken })).status, 404);
   const vendaDoSegundo = await request('/pedidos/campo', { token: outroToken, body: venda });
   assert.equal(vendaDoSegundo.status, 201);
@@ -161,8 +163,29 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   const campo = pedidos.filter((pedido) => pedido.numero === gravado.numero);
   assert.equal(campo.length, 1);
   assert.equal(campo[0].origem, 'campo');
+  assert.equal(campo[0].aguardaConfirmacao, true);
   assert.equal(campo[0].itens[0].quantidade, '10');
   assert.equal(campo[0].itens[0].precoUnitarioCentavos, 1875);
   assert.equal(pedidos.filter((pedido) => pedido.numero === comprometido.numero).length, 1);
-  assert.equal(pedidos.find((pedido) => pedido.numero === confirmacaoBalcao.numero).retiradaImediata, true);
+  const pedidoBalcao = pedidos.find((pedido) => pedido.numero === confirmacaoBalcao.numero);
+  assert.equal(pedidoBalcao.retiradaImediata, true);
+  assert.equal(pedidoBalcao.aguardaConfirmacao, false);
+
+  const listarCampo = async () => (await (await request('/pedidos/campo', { token })).json()).pedidos
+    .find((pedido) => pedido.numero === gravado.numero);
+  assert.equal((await listarCampo()).aguardaConfirmacao, true);
+  const rotaConfirmacao = `/pedidos/${gravado.numero}/confirmacao`;
+  assert.equal((await request(rotaConfirmacao, { token, body: {} })).status, 403);
+  assert.equal((await request(rotaConfirmacao, { cookie: estoque, body: {} })).status, 403);
+  assert.equal((await request(rotaConfirmacao, { cookie: atendente, body: {} })).status, 403);
+  const confirmacoes = await Promise.all([
+    request(rotaConfirmacao, { cookie, body: {} }),
+    request(rotaConfirmacao, { cookie, body: {} }),
+  ]);
+  assert.deepEqual(confirmacoes.map(({ status }) => status), [204, 204]);
+  assert.equal((await listarCampo()).aguardaConfirmacao, false);
+  const reenvioAposConfirmar = await request('/pedidos/campo', { token, body: venda });
+  assert.equal(reenvioAposConfirmar.status, 200);
+  assert.deepEqual(await reenvioAposConfirmar.json(), gravado);
+  assert.equal((await listarCampo()).aguardaConfirmacao, false);
 });
