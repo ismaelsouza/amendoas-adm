@@ -6,6 +6,8 @@ import {
 } from '../../../contracts/stock.js';
 import type { ApresentacoesEstoque, DetalheEntrada, EntradaEstoque, SaldosEstoque } from '../../../contracts/stock.js';
 import { api, json } from '../../shared/api/index.js';
+import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
+import { AvisoDeFaltas } from './aviso-de-faltas.js';
 
 type Apresentacao = ApresentacoesEstoque['apresentacoes'][number];
 type Lote = EntradaEstoque['lotes'][number];
@@ -45,14 +47,15 @@ function SaldoPorValidade({ apresentacao }: { apresentacao: Apresentacao }) {
   return <section className="panel estoque-painel" aria-label="Saldo por validade">
     <h2>Saldo por validade</h2>
     {erro && <p className="erro" role="alert">{erro}</p>}
-    {!saldos && !erro && <p role="status">Consultando saldo…</p>}
+    {!saldos && !erro && <p className="status" role="status">Consultando saldo…</p>}
     {saldos && <>
       <p>Saldo físico: <strong>{quantidadeBr(saldos.totalFisico)}</strong> {apresentacao.unidade}
         {' · '}Disponível: <strong>{quantidadeBr(saldos.totalDisponivel)}</strong> {apresentacao.unidade}</p>
       {saldos.validades.length === 0
-        ? <p>Nenhum lote registrado para esta apresentação.</p>
-        : <div className="table-panel"><table>
-          <thead><tr><th>Validade</th><th>Físico</th><th>Disponível</th><th>Situação</th></tr></thead>
+        ? <EstadoVazio nivelTitulo="h3" titulo="Nenhum lote registrado para esta apresentação."
+          descricao="Os lotes aparecem aqui após o registro de uma entrada." />
+        : <div className="table-panel tabela-operacional" role="region" aria-label="Validades e saldos dos lotes" tabIndex={0}><table>
+          <thead><tr><th scope="col">Validade</th><th scope="col">Físico</th><th scope="col">Disponível</th><th scope="col">Situação</th></tr></thead>
           <tbody>{saldos.validades.map((grupo) => <tr key={grupo.validade}>
             <td><time dateTime={grupo.validade}>{dataCurta(grupo.validade)}</time></td>
             <td>{quantidadeBr(grupo.fisico)}</td><td>{quantidadeBr(grupo.disponivel)}</td>
@@ -90,12 +93,13 @@ function ConsultaEntrada() {
       <label>Número da entrada<input name="numero" inputMode="numeric" pattern="[1-9][0-9]{0,9}" required maxLength={10} /></label>
       <button type="submit" className="secondary" disabled={consultando}>{consultando ? 'Consultando…' : 'Consultar entrada'}</button>
     </form>
+    {consultando && <p className="status" role="status">Consultando entrada…</p>}
     {erro && <p className="erro" role="alert">{erro}</p>}
     {entrada && <>
       <p><strong>Entrada nº {entrada.numero} · {entrada.apresentacao}</strong></p>
       <p>{entrada.responsavel} · <time dateTime={entrada.recebidoEm}>{dataHora.format(new Date(entrada.recebidoEm))}</time></p>
-      <div className="table-panel"><table>
-        <thead><tr><th>Lote</th><th>Validade</th><th>Quantidade ({entrada.unidade})</th></tr></thead>
+      <div className="table-panel tabela-operacional" role="region" aria-label="Lotes da entrada" tabIndex={0}><table>
+        <thead><tr><th scope="col">Lote</th><th scope="col">Validade</th><th scope="col">Quantidade ({entrada.unidade})</th></tr></thead>
         <tbody>{entrada.lotes.map((lote) => <tr key={JSON.stringify([lote.validade, lote.codigo])}>
           <td>{lote.codigo}</td><td><time dateTime={lote.validade}>{dataCurta(lote.validade)}</time></td>
           <td>{quantidadeBr(lote.quantidade)}</td>
@@ -186,19 +190,22 @@ export function Estoque({ usuarioId }: { usuarioId: number }) {
   }
 
   return <>
-    <header className="page-header"><h1>Estoque</h1></header>
+    <CabecalhoPagina titulo="Estoque" descricao="Registre entradas e consulte faltas para despacho, saldos e histórico de lotes." />
+    <AvisoDeFaltas key={versaoSaldo} />
     <div className="estoque-grade">
       <form className="panel estoque-painel" onSubmit={registrar} aria-label="Entrada de mercadoria">
         <h2>Entrada de mercadoria</h2>
         {confirmada !== null && <p className="confirmed" role="status">Entrada nº {confirmada} registrada.</p>}
         {erro && <p className="erro" role="alert">{erro}</p>}
-        {envio && <p role="status">Recupere a confirmação desta entrada antes de registrar outra.</p>}
+        {envio && <p className="status" role="status">Recupere a confirmação desta entrada antes de registrar outra.</p>}
         {!envio && erroCatalogo && <>
           <p className="erro" role="alert">{erroCatalogo}</p>
-          <button type="button" onClick={() => { setErroCatalogo(''); setVersaoCatalogo(versaoCatalogo + 1); }}>Tentar novamente</button>
+          <button type="button" className="secondary" onClick={() => { setErroCatalogo(''); setVersaoCatalogo(versaoCatalogo + 1); }}>Tentar novamente</button>
         </>}
-        {!envio && !apresentacoes && !erroCatalogo && <p role="status">Carregando apresentações…</p>}
-        {!envio && apresentacoes?.length === 0 && <p>Nenhum produto foi cadastrado.</p>}
+        {!envio && !apresentacoes && !erroCatalogo && <p className="status" role="status">Carregando apresentações…</p>}
+        {!envio && apresentacoes?.length === 0 &&
+          <EstadoVazio nivelTitulo="h3" titulo="Nenhum produto foi cadastrado."
+            descricao="Para registrar uma entrada, o catálogo precisa ter ao menos uma apresentação." />}
         {apresentacoes && apresentacoes.length > 0 && <fieldset disabled={envio !== null || aguardando} hidden={envio !== null}>
           <label>Produto e apresentação
             <select value={apresentacaoId || ''} required onChange={(event) => setApresentacaoId(Number(event.target.value))}>

@@ -3,6 +3,7 @@ import { parse } from 'valibot';
 import { cadastrosPendentesSchema, totalCadastrosPendentesSchema } from '../../../contracts/field-customers.js';
 import type { ClientePendente } from '../../../contracts/field-customers.js';
 import { api, json } from '../../shared/api/index.js';
+import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
 
 const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 
@@ -58,7 +59,7 @@ function Ficha({ cliente, ocupado, aoConferir }: { cliente: ClientePendente; ocu
 export function CadastrosPendentes({ aoAtualizar }: { aoAtualizar(): void }) {
   const [cadastros, setCadastros] = useState<ClientePendente[] | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
-  const [carregando, setCarregando] = useState(false);
+  const [carregando, setCarregando] = useState(true);
   const [conferindo, setConferindo] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
@@ -98,16 +99,15 @@ export function CadastrosPendentes({ aoAtualizar }: { aoAtualizar(): void }) {
   }
 
   return <>
-    <div className="page-header">
-      <h1>Cadastros pendentes</h1>
-      <button type="button" className="secondary" disabled={carregando || conferindo} onClick={() => void carregar()}>
+    <CabecalhoPagina titulo="Cadastros pendentes" descricao="Confira os supermercados cadastrados pelos vendedores."
+      acoes={<button type="button" className="secondary" disabled={carregando || conferindo} onClick={() => void carregar()}>
         Atualizar cadastros
-      </button>
-    </div>
+      </button>} />
     {erro && <p role="alert" className="erro">{erro}</p>}
     {aviso && <p role="status" className="confirmed">{aviso}</p>}
-    {carregando && <p role="status">Consultando cadastros…</p>}
-    {cadastros?.length === 0 && cursor === null && !carregando && <p>Nenhum cadastro pendente de conferência.</p>}
+    {carregando && <p className="status" role="status">Consultando cadastros…</p>}
+    {cadastros?.length === 0 && cursor === null && !carregando && !erro &&
+      <EstadoVazio titulo="Nenhum cadastro pendente de conferência." descricao="Os novos cadastros enviados pelos vendedores aparecem aqui." />}
     <div className="lista-cadastros">
       {cadastros?.map((cliente) => <Ficha key={cliente.clienteId} cliente={cliente} ocupado={carregando || conferindo}
         aoConferir={() => void conferir(cliente)} />)}

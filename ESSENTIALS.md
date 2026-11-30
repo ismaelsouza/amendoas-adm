@@ -1,6 +1,6 @@
 # Casa das Amêndoas
 
-## Estado em 28/11/2026
+## Estado em 29/11/2026
 
 O cliente está validando a primeira miniversão em HML. A rodada cobre o pedido offline, a fila comum, o estoque por lote, o despacho, a entrega e a devolução. O aceite no aparelho e os resultados por cenário ainda estão pendentes.
 

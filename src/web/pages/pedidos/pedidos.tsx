@@ -3,6 +3,7 @@ import { parse } from 'valibot';
 import { filaSchema } from '../../../contracts/pilot.js';
 import type { PedidoFila } from '../../../contracts/pilot.js';
 import { api } from '../../shared/api/index.js';
+import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
 import { CorrecoesDoPedido } from './correcoes.js';
 import { EntregasPedido } from './entregas.js';
 import { PedidoBalcao, recuperarPedidoBalcao } from './pedido-balcao.js';
@@ -52,8 +53,7 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar }
       <div className="actions">
         <button type="button" className="secondary" disabled={carregando} onClick={() => void carregar()}>Atualizar fila</button>
         {podeRegistrar && !novo && <button type="button" onClick={() => { setNovo(true); setConfirmado(null); }}>Novo pedido de balcão</button>}
-      </div>
-    </div>
+      </>} />
     {confirmado !== null && <p className="status confirmed" role="status">Pedido nº {confirmado} registrado.</p>}
     {novo && <PedidoBalcao usuarioId={usuarioId} onCancel={() => setNovo(false)} onSaved={(numero) => {
       setNovo(false);

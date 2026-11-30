@@ -104,6 +104,11 @@ tbody tr { border-top: 1px solid #d8d6c9; }
 .estoque-painel { justify-items: start; }
 .estoque-painel :is(fieldset, .table-panel) { width: 100%; }
 .estoque-painel p { margin: 0; }
+.faltas-despacho { margin-block-end: 1.25rem; }
+.faltas-despacho .table-panel { max-block-size: 18rem; }
+.faltas-despacho table { min-width: 30rem; }
+.faltas-despacho tbody th { background: transparent; color: var(--ink); }
+.faltas-despacho tbody th small { display: block; color: var(--secondary); font-weight: 400; }
 .lote-linha { display: grid; gap: .65rem; padding-block: .75rem; border-block-start: 1px solid var(--border); }
 .lote-valores, .estoque-consulta { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
 .lote-valores label, .estoque-consulta label { flex: 1 1 8.4rem; min-width: 0; }
@@ -115,6 +120,7 @@ tbody tr { border-top: 1px solid #d8d6c9; }
 .historico-saidas article { border-top: 1px solid var(--border); padding-top: .65rem; }
 .entregas-pedido { margin-top: .9rem; display: grid; gap: .85rem; min-width: 0; }
 .entregas-pedido p { margin: 0; }
+.balanco-entregas { min-width: 44rem; }
 .recebimento-form, .historico-entrega { display: grid; gap: .65rem; min-width: 0; }
 .recebimento-form > button, .historico-entrega > button { justify-self: start; }
 .historico-entrega, .conferencia-item { border-top: 1px solid var(--border); padding-top: .65rem; }
