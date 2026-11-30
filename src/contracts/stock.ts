@@ -37,3 +37,11 @@ export const saldosEstoqueSchema = v.object({
   validades: v.array(v.object({ validade, fisico: saldo, disponivel: saldo, vencida: v.boolean() })),
 });
 export type SaldosEstoque = v.InferOutput<typeof saldosEstoqueSchema>;
+
+export const faltasParaDespachoSchema = v.object({
+  faltas: v.array(v.object({
+    apresentacaoId: id, produto: texto, apresentacao: texto, unidade: unidadeSchema,
+    pendente: saldo, disponivel: saldo, falta: saldo,
+  })),
+});
+export type FaltasParaDespacho = v.InferOutput<typeof faltasParaDespachoSchema>;
