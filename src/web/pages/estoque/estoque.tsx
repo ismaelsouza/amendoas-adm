@@ -7,7 +7,7 @@ import {
 import type { ApresentacoesEstoque, DetalheEntrada, EntradaEstoque, SaldosEstoque } from '../../../contracts/stock.js';
 import { api, json } from '../../shared/api/index.js';
 import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
-import { AvisoDeFaltas } from './aviso-de-faltas.js';
+import { AvisoDeFaltas } from '../../widgets/aviso-de-faltas/index.js';
 
 type Apresentacao = ApresentacoesEstoque['apresentacoes'][number];
 type Lote = EntradaEstoque['lotes'][number];
@@ -49,8 +49,10 @@ function SaldoPorValidade({ apresentacao }: { apresentacao: Apresentacao }) {
     {erro && <p className="erro" role="alert">{erro}</p>}
     {!saldos && !erro && <p className="status" role="status">Consultando saldo…</p>}
     {saldos && <>
-      <p>Saldo físico: <strong>{quantidadeBr(saldos.totalFisico)}</strong> {apresentacao.unidade}
-        {' · '}Disponível: <strong>{quantidadeBr(saldos.totalDisponivel)}</strong> {apresentacao.unidade}</p>
+      <dl className="totais-saldo">
+        <div><dt>Saldo físico</dt><dd>{quantidadeBr(saldos.totalFisico)} {apresentacao.unidade}</dd></div>
+        <div><dt>Disponível</dt><dd>{quantidadeBr(saldos.totalDisponivel)} {apresentacao.unidade}</dd></div>
+      </dl>
       {saldos.validades.length === 0
         ? <EstadoVazio nivelTitulo="h3" titulo="Nenhum lote registrado para esta apresentação."
           descricao="Os lotes aparecem aqui após o registro de uma entrada." />
@@ -59,7 +61,9 @@ function SaldoPorValidade({ apresentacao }: { apresentacao: Apresentacao }) {
           <tbody>{saldos.validades.map((grupo) => <tr key={grupo.validade}>
             <td><time dateTime={grupo.validade}>{dataCurta(grupo.validade)}</time></td>
             <td>{quantidadeBr(grupo.fisico)}</td><td>{quantidadeBr(grupo.disponivel)}</td>
-            <td>{grupo.vencida ? 'Vencida' : 'Dentro da validade'}</td>
+            <td><span className={`etiqueta ${grupo.vencida ? 'etiqueta-erro' : 'etiqueta-ok'}`}>
+              {grupo.vencida ? 'Vencida' : 'Dentro da validade'}
+            </span></td>
           </tr>)}</tbody>
         </table></div>}
     </>}
@@ -238,9 +242,12 @@ export function Estoque({ usuarioId }: { usuarioId: number }) {
         </button>}
       </form>
       <div className="estoque-coluna">
-        {apresentacao && <SaldoPorValidade key={`${apresentacao.id}:${versaoSaldo}`} apresentacao={apresentacao} />}
-        <ConsultaEntrada />
+        {apresentacao ? <SaldoPorValidade key={`${apresentacao.id}:${versaoSaldo}`} apresentacao={apresentacao} />
+          : <section className="panel estoque-painel" aria-label="Saldo por validade">
+            <h2>Saldo por validade</h2><p>Selecione uma apresentação para consultar o saldo físico e disponível.</p>
+          </section>}
       </div>
     </div>
+    <div className="estoque-historico"><ConsultaEntrada /></div>
   </>;
 }

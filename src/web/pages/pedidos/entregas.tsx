@@ -160,7 +160,7 @@ export function EntregasPedido({ pedidoNumero, usuarioId, podeConfirmarQualquerR
     return () => controller.abort();
   }, [carregar]);
   return <section className="panel entregas-pedido" aria-label={`Entregas do pedido ${pedidoNumero}`}>
-    <div className="actions">
+    <div className="painel-titulo">
       <h2>Entregas</h2>
       <button type="button" className="secondary" disabled={consultando} onClick={() => void carregar()}>Atualizar entregas</button>
     </div>
@@ -168,9 +168,14 @@ export function EntregasPedido({ pedidoNumero, usuarioId, podeConfirmarQualquerR
     {erro && <p className="erro" role="alert">{erro}</p>}
     {consultando && <p role="status">Consultando entregas…</p>}
     {entregas && <>
-      <p><strong>{situacaoEntrega[entregas.situacao]}</strong></p>
+      <div className="painel-titulo">
+        <h3>Balanço das entregas</h3>
+        {entregas.aguardaConfirmacao && entregas.situacao === 'aguardando_despacho'
+          ? <span className="etiqueta etiqueta-pendente">Aguardando confirmação</span>
+          : <span className="etiqueta" data-situacao={entregas.situacao}>{situacaoEntrega[entregas.situacao]}</span>}
+      </div>
       <div className="table-panel" tabIndex={0} role="region" aria-label="Quantidades por apresentação">
-        <table aria-label="Balanço das entregas">
+        <table className="balanco-entregas" aria-label="Balanço das entregas">
           <thead><tr><th>Apresentação</th><th>Pedida</th><th>Despachada</th><th>Recebida</th><th>Recusada</th>
             <th>Cancelada</th><th>Em trânsito</th><th>A despachar</th><th>A receber</th></tr></thead>
           <tbody>{entregas.itens.map((item) => <tr key={item.apresentacaoId}><th scope="row">{item.apresentacao}</th>
@@ -193,11 +198,15 @@ export function EntregasPedido({ pedidoNumero, usuarioId, podeConfirmarQualquerR
         </article>)}
       </div>}
       {!entregas.remessas.length && <p>Nenhuma remessa saiu deste pedido.</p>}
+      {entregas.remessas.length > 0 && <h3>Remessas do pedido</h3>}
       {entregas.remessas.map((remessa) => {
         const registro = remessa.recebimento;
         const podeConfirmar = podeConfirmarQualquerRemessa || remessa.modalidade === 'retirada';
-        return <article key={remessa.numero} className="historico-entrega">
-          <h3>Remessa nº {remessa.numero} · {modalidades[remessa.modalidade]}</h3>
+        return <article key={remessa.numero} className="historico-entrega remessa-cartao">
+          <header className="painel-titulo">
+            <h4>Remessa nº {remessa.numero} · {modalidades[remessa.modalidade]}</h4>
+            <span className={`etiqueta ${registro ? 'etiqueta-ok' : 'etiqueta-transito'}`}>{registro ? 'Recebimento registrado' : 'Em trânsito'}</span>
+          </header>
           {registro ? <>
             <p>Recebimento nº {registro.numero} · {registro.responsavel} · <time dateTime={registro.confirmadoEm}>
               {dataHora.format(new Date(registro.confirmadoEm))}</time></p>

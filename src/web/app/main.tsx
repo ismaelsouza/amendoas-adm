@@ -12,22 +12,24 @@ import { Pedidos } from '../pages/pedidos/index.js';
 import { Produtos } from '../pages/produtos/index.js';
 import { Usuarios } from '../pages/usuarios/index.js';
 import { api, json } from '../shared/api/index.js';
+import { Icone } from '../shared/ui/icone.js';
+import { nomesDePerfil } from '../shared/ui/perfis.js';
+import marcaClara from './marca/fundo-claro.png';
+import marcaNegativa from './marca/negativa.png';
+import simbolo from './marca/simbolo.png';
 import { tokenDoLogin } from './recaptcha.js';
+import '@fontsource-variable/domine/wght.css';
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './style.css';
 
-function Amendoa({ className }: { className: string }) {
-  return <svg className={className} viewBox="0 0 80 80" aria-hidden="true" fill="none"
-    stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M10 68C10 40 30 15 70 10C68 44 47 68 10 68Z" />
-    <path d="M10 68C30 52 50 34 70 10M17 56C26 35 41 24 62 16M23 65C45 58 59 43 65 24M28 49C35 36 45 28 55 24M32 57C44 52 54 42 59 33" />
-  </svg>;
-}
+const titulos = { pedidos: 'Pedidos', estoque: 'Estoque', produtos: 'Produtos', cadastros: 'Cadastros', usuarios: 'Usuários' };
+type Tela = keyof typeof titulos;
 
-function Identidade() {
-  return <span className="brand">
-    <Amendoa className="brand-mark" />
-    <span>Casa das Amêndoas<small>Administrativo</small></span>
-  </span>;
+function Identidade({ clara = false }: { clara?: boolean }) {
+  return <div className="brand">
+    <img src={clara ? marcaClara : marcaNegativa} alt="Casa das Amêndoas" />
+    <span>Administrativo</span>
+  </div>;
 }
 
 function FaixaAmbiente({ ambiente }: { ambiente: Ambiente }) {
@@ -47,6 +49,7 @@ function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: U
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [protegeComGoogle, setProtegeComGoogle] = useState(false);
+  const [mostraSenha, setMostraSenha] = useState(false);
 
   useEffect(() => {
     void consultarConfiguracaoLogin().then((config) => {
@@ -88,8 +91,6 @@ function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: U
     <main className="login">
       <div className="login-header">
         <Identidade />
-        <Amendoa className="login-illustration" />
-        <p>Da venda<br />à entrega.</p>
       </div>
       <form onSubmit={entrar} className="panel">
         <div>
@@ -97,9 +98,14 @@ function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: U
           <p>Use sua conta para acessar a operação.</p>
         </div>
         <label>Login<input name="login" autoComplete="username" autoCapitalize="none" required maxLength={60} /></label>
-        <label>Senha<input name="senha" type="password" autoComplete="current-password" required maxLength={128} /></label>
+        <div className="senha">
+          <label>Senha<input name="senha" type={mostraSenha ? 'text' : 'password'} autoComplete="current-password"
+            required maxLength={128} /></label>
+          <button type="button" className="icone-botao" aria-label={mostraSenha ? 'Ocultar senha' : 'Mostrar senha'}
+            onClick={() => setMostraSenha(!mostraSenha)}><Icone nome={mostraSenha ? 'olhoFechado' : 'olho'} /></button>
+        </div>
         {erro && <p role="alert" className="erro">{erro}</p>}
-        <button disabled={enviando} type="submit">{enviando ? 'Entrando…' : 'Entrar'}</button>
+        <button disabled={enviando} type="submit">{enviando ? 'Entrando…' : 'Entrar'} <Icone nome="seta" /></button>
         {protegeComGoogle && <p className="login-recaptcha">
           Este site é protegido pelo reCAPTCHA. Aplicam-se a{' '}
           <a href="https://policies.google.com/privacy">Política de Privacidade</a> e os{' '}
@@ -113,7 +119,7 @@ function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: U
 function App() {
   const [ambiente, setAmbiente] = useState<Ambiente>(() => ambientePorHost());
   const [usuario, setUsuario] = useState<Usuario | null | undefined>(undefined);
-  const [tela, setTela] = useState<keyof typeof titulos>('pedidos');
+  const [tela, setTela] = useState<Tela>('pedidos');
   const [erro, setErro] = useState('');
   const [saindo, setSaindo] = useState(false);
   const administrador = usuario?.perfil === 'administrador';
@@ -148,38 +154,62 @@ function App() {
 
   if (usuario === undefined) return <>
     <FaixaAmbiente ambiente={ambiente} />
-    <header className="masthead"><div className="shell masthead-inner"><Identidade /></div></header>
-    <main className="shell main"><p className="status" role="status">Carregando o administrativo…</p></main>
+    <main className="carregamento"><Identidade clara /><p className="status" role="status">Carregando o administrativo…</p></main>
   </>;
   if (usuario === null) return <Login ambiente={ambiente} onLogin={setUsuario} />;
   const podeOperarEstoque = perfisEstoque.includes(usuario.perfil);
 
+  function abrirTela(destino: Tela) {
+    setTela(destino);
+    document.getElementById('conteudo')?.focus();
+    window.scrollTo(0, 0);
+  }
+
+  function itemDeMenu(destino: Tela, total: number | null = null) {
+    return <button type="button" aria-current={tela === destino ? 'page' : undefined} onClick={() => abrirTela(destino)}>
+      <Icone nome={destino} /><span>{titulos[destino]}{total !== null && total > 0 &&
+        <span className="contador-cadastros"> ({total})</span>}</span>
+    </button>;
+  }
+
   return <>
     <a href="#conteudo" className="skip-link">Ir para o conteúdo</a>
     <FaixaAmbiente ambiente={ambiente} />
-    <header className="masthead">
-      <div className="shell masthead-inner">
+    <div className="workspace">
+      <aside className="sidebar">
         <Identidade />
-        <div className="usuario"><span>{usuario.nome}</span><button type="button" className="link on-dark" disabled={saindo} onClick={sair}>Sair</button></div>
-      </div>
-    </header>
-    <div className="shell workspace">
-      <nav aria-label="Administrativo" className="nav">
-        <span className="nav-label" aria-hidden="true">Área de trabalho</span>
-        <button type="button" aria-current={tela === 'pedidos' ? 'page' : undefined} onClick={() => setTela('pedidos')}>Pedidos</button>
-        {podeOperarEstoque && <button type="button" aria-current={tela === 'estoque' ? 'page' : undefined} onClick={() => setTela('estoque')}>Estoque</button>}
-        {podeConferirCadastro && <button type="button" aria-current={tela === 'cadastros' ? 'page' : undefined} onClick={() => setTela('cadastros')}>
-          Cadastros{pendencias.total > 0 && <span className="contador-cadastros"> ({pendencias.total})</span>}
-        </button>}
-        {usuario.perfil === 'administrador' && <button type="button" aria-current={tela === 'usuarios' ? 'page' : undefined} onClick={() => setTela('usuarios')}>Usuários</button>}
-      </nav>
-      <main className="main">
+        <nav aria-label="Administrativo" className="nav">
+          <span className="nav-label">Operação</span>
+          {itemDeMenu('pedidos')}
+          {podeOperarEstoque && itemDeMenu('estoque')}
+          {administrador && <>
+            <span className="nav-label">Administração</span>
+            {itemDeMenu('produtos')}
+            {itemDeMenu('cadastros', pendencias.total)}
+            {itemDeMenu('usuarios')}
+          </>}
+        </nav>
+      </aside>
+      <header className="masthead">
+        <div className="masthead-title">
+          <img src={simbolo} alt="Casa das Amêndoas" className="simbolo-compacto" />
+          <span className="masthead-desktop">Painel administrativo</span>
+          <span className="masthead-mobile">{titulos[tela]}</span>
+        </div>
+        <div className="usuario">
+          <div><strong>{usuario.nome}</strong><small>{nomesDePerfil[usuario.perfil]}</small></div>
+          <button type="button" className="secondary" disabled={saindo} onClick={sair}><Icone nome="sair" /> Sair</button>
+        </div>
+      </header>
+      <main id="conteudo" className="main" tabIndex={-1}>
         {erro && <p role="alert" className="erro">{erro}</p>}
         {tela === 'pedidos' && <Pedidos usuarioId={usuario.id} podeRegistrar={usuario.perfil !== 'estoque'}
-          podeExpedir={podeOperarEstoque} podeAutorizar={usuario.perfil === 'administrador' || usuario.perfil === 'gerente'} />}
+          podeExpedir={podeOperarEstoque} podeAutorizar={administrador || usuario.perfil === 'gerente'}
+          cadastros={administrador ? { ...pendencias, abrir: () => abrirTela('cadastros') } : null} />}
         {tela === 'estoque' && podeOperarEstoque && <Estoque usuarioId={usuario.id} />}
-        {tela === 'cadastros' && podeConferirCadastro && <CadastrosPendentes aoAtualizar={pendencias.atualizar} />}
-        {tela === 'usuarios' && usuario.perfil === 'administrador' && <Usuarios usuarioAtual={usuario} />}
+        {tela === 'produtos' && administrador && <Produtos usuarioId={usuario.id} />}
+        {tela === 'cadastros' && administrador && <CadastrosPendentes aoAtualizar={pendencias.atualizar} />}
+        {tela === 'usuarios' && administrador && <Usuarios usuarioAtual={usuario} />}
       </main>
     </div>
   </>;

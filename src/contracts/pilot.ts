@@ -38,6 +38,7 @@ export const confirmacaoSchema = v.object({ vendaId, numero: id });
 const origem = v.picklist(['campo', 'balcao']);
 export const pedidoSchema = v.object({
   numero: id, origem, responsavel: texto, cliente: texto, fechadoEm: dataIso, retiradaImediata: v.boolean(),
+  aguardaConfirmacao: v.boolean(),
   itens: v.array(v.object({
     apresentacaoId: id, apresentacao: texto, unidade: unidadeSchema, quantidade, precoUnitarioCentavos: preco,
   })),

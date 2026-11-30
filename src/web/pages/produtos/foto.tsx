@@ -32,9 +32,10 @@ export function Miniatura({ url, descricao, mini = false }: { url: string | null
   return <div className={`produto-foto${mini ? ' produto-foto-mini' : ''}`}>
     {url && !falhou
       ? <img src={url} alt={descricao} loading={mini ? 'lazy' : 'eager'} onError={() => setFalhou(true)} />
-      : <svg viewBox="0 0 48 48" role="img" aria-label={url ? 'Foto indisponível' : 'Sem foto'}>
-        <path d="M24 5C16 9 11 21 11 30a13 13 0 0 0 26 0C37 21 32 9 24 5ZM24 12c-4 7-6 14-6 21M26 21c2 4 3 8 3 12" />
-      </svg>}
+      : <div className="produto-sem-foto">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 10h32v28H8zM8 31l10-9 7 6 6-9 9 12M17 17h.1" /></svg>
+        <span>{url ? 'Foto indisponível' : 'Sem foto'}</span>
+      </div>}
   </div>;
 }
 

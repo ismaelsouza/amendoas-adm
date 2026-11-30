@@ -15,7 +15,7 @@ type Lote = {
 };
 type ConfirmacaoSaida = { saidaId: string; numero: number };
 type RegistroSaida = { success: true; criado: boolean; data: ConfirmacaoSaida }
-  | { success: false; error: 'pedido' | 'lote' | 'modalidade' | 'quantidade' | 'pendente' | 'saldo' | 'conflito' | 'concorrencia' };
+  | { success: false; error: 'pedido' | 'naoConfirmado' | 'lote' | 'modalidade' | 'quantidade' | 'pendente' | 'saldo' | 'conflito' | 'concorrencia' };
 
 async function lerRemessas(conexao: PoolConnection, pedidoNumero: number): Promise<Remessa[]> {
   const remessas = await conexao.query<Omit<Remessa, 'lotes'>[]>(
@@ -138,12 +138,14 @@ export async function registrarSaida(
 
   async function gravar(): Promise<RegistroSaida> {
     // O pedido serializa saídas concorrentes da mesma venda; os lotes serializam a disputa entre vendas diferentes.
-    const [pedido] = await conexao.query<{ retiradaImediata: number }[]>(
-      'SELECT retirada_imediata AS retiradaImediata FROM pedidos WHERE numero = ? FOR UPDATE', [pedidoNumero],
+    const [pedido] = await conexao.query<{ retiradaImediata: number; aguardaConfirmacao: number }[]>(
+      `SELECT retirada_imediata AS retiradaImediata, aguarda_confirmacao AS aguardaConfirmacao
+       FROM pedidos WHERE numero = ? FOR UPDATE`, [pedidoNumero],
     );
     if (!pedido) return { success: false, error: 'pedido' };
     const recuperada = await recuperarConfirmacao(conexao, usuario.id, saidaId, conteudo);
     if (recuperada) return recuperada;
+    if (pedido.aguardaConfirmacao) return { success: false, error: 'naoConfirmado' };
     if (pedido.retiradaImediata && modalidade !== 'retirada') return { success: false, error: 'modalidade' };
 
     const itens = new Map((await lerItensParaDespacho(conexao, pedidoNumero)).map((item) => [item.apresentacaoId, item]));

@@ -34,7 +34,7 @@ export const situacaoEntrega: Record<v.InferOutput<typeof situacao>, string> = {
   finalizado_entrega_parcial: 'Finalizado com entrega parcial', cancelado: 'Cancelado',
 };
 export const entregasSchema = v.object({
-  pedidoNumero: id, situacao,
+  pedidoNumero: id, situacao, aguardaConfirmacao: v.boolean(),
   itens: v.array(v.object({
     ...produto, pedida: saldo, despachada: saldo, recebida: saldo, recusada: saldo, cancelada: saldo,
     emTransito: saldo, pendenteDespacho: saldo, pendenteRecebimento: saldo,
