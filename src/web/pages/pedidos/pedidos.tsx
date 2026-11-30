@@ -45,8 +45,12 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar }
   }, [carregar]);
 
   return <>
-    <CabecalhoPagina titulo="Fila de pedidos" descricao="Acompanhe as vendas de campo e de balcão."
-      acoes={<>
+    <div className="page-header">
+      <div>
+        <h1>Fila de pedidos</h1>
+        <p>Vendas de campo e de balcão no mesmo lugar.</p>
+      </div>
+      <div className="actions">
         <button type="button" className="secondary" disabled={carregando} onClick={() => void carregar()}>Atualizar fila</button>
         {podeRegistrar && !novo && <button type="button" onClick={() => { setNovo(true); setConfirmado(null); }}>Novo pedido de balcão</button>}
       </>} />
@@ -58,8 +62,10 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar }
     }} />}
     {erro && <p className="erro" role="alert">{erro}</p>}
     {carregando && <p className="status" role="status">Carregando pedidos…</p>}
-    {!carregando && !erro && pedidos.length === 0 &&
-      <EstadoVazio titulo="A fila ainda está vazia." descricao="Os pedidos registrados pelo vendedor ou no balcão aparecem aqui." />}
+    {!carregando && !erro && pedidos.length === 0 && <div className="panel empty-state">
+      <h2>A fila ainda está vazia.</h2>
+      <p>Os pedidos registrados pelo vendedor ou no balcão aparecem aqui.</p>
+    </div>}
     {pedidos.length > 0 && <div className="fila">
       <div className="fila-head" aria-hidden="true"><span>Pedido</span><span>Supermercado</span><span>Origem</span><span>Responsável</span><span>Fechamento</span></div>
       {pedidos.map((pedido) => {

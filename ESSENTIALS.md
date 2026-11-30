@@ -10,20 +10,13 @@ O cliente está validando a primeira miniversão em HML. A rodada cobre o pedido
 | Painel e API | [Especificação e subtarefas do ADM](https://github.com/ismaelsouza/amendoas-adm/issues/12) |
 | PWA e APK | [Especificação e subtarefas do App](https://github.com/ismaelsouza/amendoas-app/issues/1) |
 | CI/CD | [Fluxo de publicação](https://github.com/ismaelsouza/amendoas-adm/issues/11) |
+| Próximo layout dos dois canais | [Revisão visual](https://github.com/ismaelsouza/amendoas-adm/issues/20) |
 
 Os novos repositórios concentram as Issues e o histórico de decisões. `awaiting-homologation` identifica as entregas publicadas que aguardam aceite. Registre resultados nas Issues correspondentes, usando dados fictícios. Em paralelo, o trabalho novo segue em `feature/*` e `develop`, com deploy automático em DSV. A primeira promoção automatizada para HML passa por `release` após o aceite funcional em DSV.
 
-Em 28/11/2026, Ismael pediu nesta conversa que o cadastro de produtos já tivesse edição e foto. Em **Produtos**, só o administrador pode editar o nome, alterar preços padrão e acrescentar apresentações. As apresentações existentes mantêm a unidade e os vínculos. Uma ficha desatualizada é recusada sem gravar. [ADM #26](https://github.com/ismaelsouza/amendoas-adm/issues/26)
+O [glossário](GLOSSARY.md) consolida os termos já confirmados nas discussões. As decisões de [preservar a identidade da venda offline](docs/adr/0001-identidade-da-venda-offline.md) e [baixar na saída física sem reserva antecipada](docs/adr/0002-baixa-na-saida-fisica.md) têm registros próprios. Os termos de conversão, produção e financeiro descrevem o domínio das miniversões seguintes.
 
-Ainda em 28/11/2026, Ismael pediu nesta conversa que **Editar produto** também permita alterar o nome de uma apresentação existente. Isso substitui o campo somente para leitura da primeira entrega da [ADM #26](https://github.com/ismaelsouza/amendoas-adm/issues/26). O novo nome aparece no catálogo e os pedidos já registrados conservam o nome gravado na venda. A alteração segue para revisão e aceite em DSV.
-
-A foto é opcional e fica no MariaDB, incluída no backup do banco. O cadastro mostra a prévia e a ficha permite trocar ou remover a foto. O servidor verifica o arquivo original (JPEG, PNG ou WebP de até 5 MB e 16 megapixels) e salva uma versão WebP com até 1.200 px por lado. O próximo passo é o aceite em DSV nas duas Issues. [ADM #27](https://github.com/ismaelsouza/amendoas-adm/issues/27)
-
-Em 29/11/2026, Ismael [confirmou o aceite em DSV da ADM #25](https://github.com/ismaelsouza/amendoas-adm/issues/25#issuecomment-7247871240). **Produtos** aceita parte do nome do produto ou da apresentação, sem distinguir maiúsculas ou acentos, e exibe até 12 fichas por página. Trocar de página mantém o filtro. Submeter ou limpar a busca volta à primeira página.
-
-Em 29/11/2026, Ismael pediu que o reCAPTCHA da [ADM #23](https://github.com/ismaelsouza/amendoas-adm/issues/23) ficasse desligado em DSV para os testes internos. HML continua com a proteção ativa. Restaurar a configuração de DSV antes de promover o catálogo para HML.
-
-O [PR #33](https://github.com/ismaelsouza/amendoas-adm/pull/33) aplica os cabeçalhos e estados de Produtos a Pedidos, Estoque, Cadastros e Usuários para a [ADM #28](https://github.com/ismaelsouza/amendoas-adm/issues/28), conforme a proposta visual do [PR #21](https://github.com/ismaelsouza/amendoas-adm/pull/21). A conciliação com `develop` mantém a busca e a paginação de Produtos. O próximo passo é revisar e publicar em DSV para aceite.
+Na [saída física](https://github.com/ismaelsouza/amendoas-adm/issues/16), a API já limita a remessa ao saldo dos lotes e ao que falta despachar por pedido. O alerta à produção pela falta somada dos pedidos ainda não aparece no painel. O lembrete da [entrega parcial](https://github.com/ismaelsouza/amendoas-adm/issues/17) segue pendente. A revisão visual pode seguir em DSV após a revisão dos PRs. A proposta de identidade ainda precisa ser comparada com os materiais de marca do cliente.
 
 <details>
 <summary>Registro histórico de 24/11/2026</summary>
