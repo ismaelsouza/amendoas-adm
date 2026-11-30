@@ -19,13 +19,17 @@ Registro editável de uma venda em preparação, salvo no aparelho. Pode conter 
 Aceite comercial do cliente, com data, apresentação, quantidade e preço combinado por item.
 _Evite_: Confirmação de entrega, confirmação do ADM.
 
-**Aguardando confirmação**:
-Estado do pedido fechado e salvo no aparelho cujo número o vendedor ainda não recebeu. O administrativo pode já ter registrado o pedido.
-_Evite_: Rascunho, pedido recusado.
+**Aguardando sincronização**:
+Pedido fechado e salvo no aparelho cujo número o vendedor ainda não recebeu. Se a resposta se perdeu, a venda pode já ter sido registrada.
+_Evite_: Rascunho, aguardando confirmação.
 
-**Pedido confirmado**:
-Pedido que já tem número atribuído pelo administrativo. O número identifica a mesma venda na fila e no acompanhamento de todas as suas remessas.
-_Evite_: Pedido entregue.
+**Aguardando confirmação**:
+Pedido de campo recebido na fila do ADM, com número atribuído, que ainda depende da confirmação de um administrador ou gerente para liberar o despacho.
+_Evite_: Aguardando sincronização, aguardando despacho.
+
+**Confirmação administrativa do pedido**:
+Ação pela qual o administrador ou o gerente libera um pedido de campo para despacho. Preserva o número do pedido e não movimenta o estoque.
+_Evite_: Retorno do número do pedido, confirmação de recebimento.
 
 **Fila de pedidos**:
 Lista comum de pedidos registrados pelo app do vendedor (origem Campo) e pelo atendimento presencial (origem Balcão).

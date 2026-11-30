@@ -32,7 +32,7 @@ import { consultarFaltasParaDespacho } from './dispatch-balance.js';
 import { consultarCatalogoDoCliente, listarApresentacoesDeCampo, listarClientesDeCampo } from './field-catalog.js';
 import { cadastrarClienteCampo, conferirClienteCampo, listarCadastrosPendentes, totalCadastrosPendentes } from './field-customers.js';
 import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-produto.js';
-import { consultarPedidoDoVendedor, isDuplicate, listarCadastros, listarPedidos, listarPedidosDoVendedor, registrarPedido } from './orders.js';
+import { confirmarPedidoCampo, consultarPedidoDoVendedor, isDuplicate, listarCadastros, listarPedidos, listarPedidosDoVendedor, registrarPedido } from './orders.js';
 import { consultarDevolucoes, registrarDevolucao } from './returns.js';
 import type { Recaptcha } from './recaptcha.js';
 import { consultarEntrada, consultarSaldos, listarApresentacoesEstoque, registrarEntrada } from './stock.js';
@@ -203,6 +203,15 @@ export function createApp(db: Pool, {
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarPedidos(db, cursor.output));
+  });
+  api.post('/pedidos/:numero/confirmacao', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', ['administrador', 'gerente']);
+    if (!usuario) return;
+    if (!req.is('application/json')) return erro(res, 415, 'Envie JSON.');
+    const numero = v.safeParse(validarId, req.params.numero);
+    if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
+    if (!await confirmarPedidoCampo(db, numero.output, usuario.id, agora())) return erro(res, 404, 'Pedido de campo não encontrado.');
+    res.sendStatus(204);
   });
   api.get('/produtos', async (req, res) => {
     if (!await autorizar(req, res, 'web', ['administrador'])) return;
@@ -397,6 +406,7 @@ export function createApp(db: Pool, {
     }
     switch (resultado.error) {
       case 'pedido': return erro(res, 404, 'Pedido não encontrado.');
+      case 'naoConfirmado': return erro(res, 409, 'O pedido aguarda confirmação no administrativo.');
       case 'modalidade': return erro(res, 422, 'A saída deste pedido é por retirada no balcão.');
       case 'lote': return erro(res, 422, 'Confirme apenas lotes das apresentações pedidas.');
       case 'quantidade': return erro(res, 422, 'Pacotes e caixas exigem quantidade inteira.');

@@ -245,6 +245,10 @@ export async function vincularApresentacoesLegadas(db: Pool): Promise<void> {
 export async function initDb(db: Pool): Promise<void> {
   for (const table of tables) await db.query(table);
   await db.query('ALTER TABLE produtos ADD COLUMN IF NOT EXISTS versao INT UNSIGNED NOT NULL DEFAULT 0');
+  await db.query(`ALTER TABLE pedidos
+    ADD COLUMN IF NOT EXISTS aguarda_confirmacao BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS confirmado_em VARCHAR(35) NULL,
+    ADD COLUMN IF NOT EXISTS confirmado_por INT UNSIGNED NULL REFERENCES usuarios(id)`);
   await vincularApresentacoesLegadas(db);
 }
 
