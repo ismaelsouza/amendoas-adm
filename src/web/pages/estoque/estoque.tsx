@@ -7,6 +7,7 @@ import {
 import type { ApresentacoesEstoque, DetalheEntrada, EntradaEstoque, SaldosEstoque } from '../../../contracts/stock.js';
 import { api, json } from '../../shared/api/index.js';
 import { CabecalhoPagina, EstadoVazio } from '../../shared/ui/pagina.js';
+import { AvisoDeFaltas } from './aviso-de-faltas.js';
 
 type Apresentacao = ApresentacoesEstoque['apresentacoes'][number];
 type Lote = EntradaEstoque['lotes'][number];
@@ -189,7 +190,8 @@ export function Estoque({ usuarioId }: { usuarioId: number }) {
   }
 
   return <>
-    <CabecalhoPagina titulo="Estoque" descricao="Registre entradas e consulte os saldos por validade e o histórico de lotes." />
+    <CabecalhoPagina titulo="Estoque" descricao="Registre entradas e consulte faltas para despacho, saldos e histórico de lotes." />
+    <AvisoDeFaltas key={versaoSaldo} />
     <div className="estoque-grade">
       <form className="panel estoque-painel" onSubmit={registrar} aria-label="Entrada de mercadoria">
         <h2>Entrada de mercadoria</h2>
