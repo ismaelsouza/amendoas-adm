@@ -131,6 +131,7 @@ tbody tr { border-top: 1px solid #d8d6c9; }
 .historico-saidas article { border-top: 1px solid var(--border); padding-top: .65rem; }
 .entregas-pedido { margin-top: .9rem; display: grid; gap: .85rem; min-width: 0; }
 .entregas-pedido p { margin: 0; }
+.balanco-entregas { min-width: 44rem; }
 .recebimento-form, .historico-entrega { display: grid; gap: .65rem; min-width: 0; }
 .recebimento-form > button, .historico-entrega > button { justify-self: start; }
 .historico-entrega, .conferencia-item { border-top: 1px solid var(--border); padding-top: .65rem; }
