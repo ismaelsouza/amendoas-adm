@@ -425,4 +425,66 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
     const recusadaDepois = await saldo(granel);
     assert.equal(Number(recusadaDepois.totalDisponivel) - Number(recusadaAntes.totalDisponivel), 0.375);
   });
+
+  await t.test('falta para despacho soma pedidos por apresentação e acompanha o saldo apto', async () => {
+    agora = '2026-12-13T02:00:00.000Z'; // Ainda dia 12 em Belém.
+    const peso = pacote + 2;
+    const caixa = pacote + 3;
+    const produto = 'Amêndoa fictícia';
+    const apresentacao = 'A granel';
+    await db.query(`INSERT INTO apresentacoes (id, apresentacao, unidade, preco_padrao_centavos)
+      VALUES (?, ?, 'kg', 1875), (?, 'Caixa', 'caixa', 1875)`, [peso, apresentacao, caixa]);
+    const { insertId } = await db.query('INSERT INTO produtos (nome) VALUES (?)', [produto]);
+    await db.query('INSERT INTO produtos_apresentacoes (apresentacao_id, produto_id) VALUES (?, ?), (?, ?)',
+      [peso, insertId, caixa, insertId]);
+
+    const rotaFaltas = '/estoque/faltas-para-despacho';
+    assert.equal((await request(rotaFaltas)).status, 401);
+    assert.equal((await request(rotaFaltas, balcao)).status, 403);
+    assert.equal((await request(rotaFaltas, vendedor)).status, 403);
+    async function faltas(acesso = operador) {
+      const resposta = await request(rotaFaltas, acesso);
+      assert.equal(resposta.status, 200);
+      const { faltas } = await resposta.json();
+      return faltas.filter(({ apresentacaoId }) => apresentacaoId === peso || apresentacaoId === caixa);
+    }
+    const aviso = (pendente, disponivel, falta) =>
+      [{ apresentacaoId: peso, produto, apresentacao, unidade: 'kg', pendente, disponivel, falta }];
+
+    const pedidoCampo = await vender([item(peso, '10')]);
+    await vender([item(peso, '8')], true);
+    await vender([item(caixa, '1')]);
+    await receber(caixa, [{ codigo: 'CX01', validade: '2026-12-20', quantidade: '42' }]);
+    assert.deepEqual(await faltas(gerente), aviso('18.000', '0.000', '18.000'));
+    await receber(peso, [
+      { codigo: 'GR01', validade: '2026-12-12', quantidade: '12' },
+      { codigo: 'VENCIDO', validade: '2026-12-11', quantidade: '99' },
+    ]);
+    assert.deepEqual(await faltas(), aviso('18.000', '12.000', '6.000'));
+    assert.equal((await saldo(peso)).totalDisponivel, '12.000', 'Consultar a falta não reserva estoque');
+
+    const [vigente] = (await consultar(pedidoCampo)).itens[0].lotes;
+    const saiu = await expedir(pedidoCampo, corpoSaida([linha(vigente.loteId, '5.250')]));
+    assert.equal(saiu.status, 201);
+    const { numero: remessa } = await saiu.json();
+    assert.deepEqual(await faltas(), aviso('12.750', '6.750', '6.000'));
+
+    const cancelar = await request(`/pedidos/${pedidoCampo}/cancelamentos`, { ...gerente, body: {
+      cancelamentoId: randomUUID(), motivo: 'O cliente dispensou parte do saldo',
+      itens: [{ apresentacaoId: peso, quantidade: '1.125' }],
+    } });
+    assert.equal(cancelar.status, 201);
+    assert.deepEqual(await faltas(), aviso('11.625', '6.750', '4.875'));
+
+    const recebeu = await entregar(pedidoCampo, remessa, corpoEntrega([
+      qtd(peso, '5.000', '0.250', { motivo: 'Embalagem avariada', repor: true }),
+    ]));
+    assert.equal(recebeu.status, 201);
+    assert.deepEqual(await faltas(), aviso('11.875', '6.750', '5.125'));
+    await receber(peso, [{ codigo: 'GR02', validade: '2026-12-20', quantidade: '5.125' }]);
+    assert.deepEqual(await faltas(), []);
+
+    agora = '2026-12-13T03:00:00.000Z';
+    assert.deepEqual(await faltas(), aviso('11.875', '5.125', '6.750'));
+  });
 });

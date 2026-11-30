@@ -28,6 +28,7 @@ import { cadastrarProduto, editarProduto, listarProdutos } from './catalogo.js';
 import { aprovarCorrecao, consultarCorrecoes, solicitarCorrecao } from './corrections.js';
 import { consultarEntregas, registrarRecebimento, resumoParaVendedor } from './delivery.js';
 import { consultarExpedicao, registrarSaida } from './dispatch.js';
+import { consultarFaltasParaDespacho } from './dispatch-balance.js';
 import { consultarCatalogoDoCliente, listarApresentacoesDeCampo, listarClientesDeCampo } from './field-catalog.js';
 import { cadastrarClienteCampo, conferirClienteCampo, listarCadastrosPendentes, totalCadastrosPendentes } from './field-customers.js';
 import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-produto.js';
@@ -502,6 +503,9 @@ export function createApp(db: Pool, {
 
   api.get('/estoque/apresentacoes', async (req, res) => {
     if (await autorizar(req, res, 'web', perfisEstoque)) res.json(await listarApresentacoesEstoque(db));
+  });
+  api.get('/estoque/faltas-para-despacho', async (req, res) => {
+    if (await autorizar(req, res, 'web', perfisEstoque)) res.json(await consultarFaltasParaDespacho(db, agora()));
   });
   api.get('/estoque/saldos/:apresentacaoId', async (req, res) => {
     if (!await autorizar(req, res, 'web', perfisEstoque)) return;
