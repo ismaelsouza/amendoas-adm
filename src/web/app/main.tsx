@@ -3,17 +3,18 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { parse } from 'valibot';
 import { loginWebConfigSchema } from '../../contracts/login-web.js';
-import { ambienteSchema, sessaoSchema } from '../../contracts/pilot.js';
-import type { Ambiente, Usuario } from '../../contracts/pilot.js';
-import { perfisEstoque } from '../../contracts/stock.js';
+import { permite, perfisIniciais } from '../../contracts/acesso.js';
+import type { Acao } from '../../contracts/acesso.js';
+import { ambienteSchema, usuarioComPerfisSchema } from '../../contracts/pilot.js';
+import type { Ambiente, UsuarioComPerfis } from '../../contracts/pilot.js';
 import { CadastrosPendentes, useTotalCadastrosPendentes } from '../pages/cadastros/pendentes.js';
 import { Estoque } from '../pages/estoque/index.js';
 import { Pedidos } from '../pages/pedidos/index.js';
 import { Produtos } from '../pages/produtos/index.js';
 import { Usuarios } from '../pages/usuarios/index.js';
-import { api, json } from '../shared/api/index.js';
+import { acessoRecusado, api, json } from '../shared/api/index.js';
 import { Icone } from '../shared/ui/icone.js';
-import { nomesDePerfil } from '../shared/ui/perfis.js';
+import { EstadoVazio } from '../shared/ui/pagina.js';
 import marcaClara from './marca/fundo-claro.png';
 import marcaNegativa from './marca/negativa.png';
 import simbolo from './marca/simbolo.png';
@@ -22,8 +23,22 @@ import '@fontsource-variable/domine/wght.css';
 import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './style.css';
 
-const titulos = { pedidos: 'Pedidos', estoque: 'Estoque', produtos: 'Produtos', cadastros: 'Cadastros', usuarios: 'Usuários' };
+const titulos = {
+  pedidos: 'Pedidos', estoque: 'Estoque', produtos: 'Produtos', cadastros: 'Conferência de clientes', usuarios: 'Usuários',
+};
 type Tela = keyof typeof titulos;
+const acessoDaTela: Record<Tela, Acao> = {
+  pedidos: 'consultarPedidos', estoque: 'consultarEstoque', produtos: 'gerirProdutos',
+  cadastros: 'conferirCadastros', usuarios: 'gerirUsuarios',
+};
+const modulos: { nome: string; grupos: { nome?: string; telas: Tela[] }[] }[] = [
+  { nome: 'Administrativo', grupos: [
+    { telas: ['pedidos'] }, { nome: 'Cadastros', telas: ['produtos', 'cadastros'] }, { telas: ['usuarios'] },
+  ] },
+  { nome: 'Financeiro', grupos: [] },
+  { nome: 'Estoque', grupos: [{ telas: ['estoque'] }] },
+  { nome: 'Produção', grupos: [] },
+];
 
 function Identidade({ clara = false }: { clara?: boolean }) {
   return <div className="brand">
@@ -49,7 +64,7 @@ function consultarConfiguracaoLogin() {
   return api('/sessao/web/configuracao', (value) => parse(loginWebConfigSchema, value));
 }
 
-function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: Usuario) => void }) {
+function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: UsuarioComPerfis) => void }) {
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [protegeComGoogle, setProtegeComGoogle] = useState(false);
@@ -73,7 +88,7 @@ function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: U
       const chave = config.data.chaveRecaptcha;
       setProtegeComGoogle(chave !== null);
       const tokenRecaptcha = chave ? await tokenDoLogin(chave) : undefined;
-      const resultado = await api('/sessao/web', (value) => parse(sessaoSchema, value), json('POST', {
+      const resultado = await api('/sessao/web', (value) => parse(usuarioComPerfisSchema, value), json('POST', {
         login: dados.get('login'), senha: dados.get('senha'), tokenRecaptcha,
       }));
       if (!resultado.success) return setErro(resultado.mensagem);
@@ -122,26 +137,57 @@ function Login({ ambiente, onLogin }: { ambiente: Ambiente; onLogin: (usuario: U
 
 function App() {
   const [ambiente, setAmbiente] = useState<Ambiente>(() => ambientePorHost());
-  const [usuario, setUsuario] = useState<Usuario | null | undefined>(undefined);
-  const [tela, setTela] = useState<Tela>('pedidos');
+  const [usuario, setUsuario] = useState<UsuarioComPerfis | null | undefined>(undefined);
+  const [destino, setDestino] = useState<Tela>('pedidos');
   const [erro, setErro] = useState('');
   const [saindo, setSaindo] = useState(false);
-  const administrador = usuario?.perfil === 'administrador';
-  const pendencias = useTotalCadastrosPendentes(administrador);
+  const temSessao = Boolean(usuario);
+  const perfis = usuario?.perfis ?? [];
+  const podeConferir = permite(perfis, 'web', 'conferirCadastros');
+  const pendencias = useTotalCadastrosPendentes(podeConferir);
+  const navegacao = modulos.map(({ nome, grupos }) => ({
+    nome, grupos: grupos.map(({ nome, telas }) => ({
+      nome, telas: telas.filter((tela) => permite(perfis, 'web', acessoDaTela[tela])),
+    })).filter(({ telas }) => telas.length > 0),
+  })).filter(({ grupos }) => grupos.length > 0);
+  const tela = permite(perfis, 'web', acessoDaTela[destino]) ? destino : navegacao[0]?.grupos[0]?.telas[0];
 
   useEffect(() => {
     void api('/ambiente', (value) => parse(ambienteSchema, value)).then((resultado) => {
       if (resultado.success) setAmbiente(resultado.data.ambiente);
     });
-    void api('/sessao/web', (value) => parse(sessaoSchema, value)).then((resultado) => {
+    void api('/sessao/web', (value) => parse(usuarioComPerfisSchema, value)).then((resultado) => {
       setUsuario(resultado.success ? resultado.data : null);
     });
   }, []);
 
   useEffect(() => {
-    const base = `${usuario ? titulos[tela] : 'Administrativo'} | Casa das Amêndoas`;
+    if (!temSessao) return;
+    let controller: AbortController | undefined;
+    function atualizarAcesso() {
+      controller?.abort();
+      const atual = new AbortController();
+      controller = atual;
+      void api('/sessao/web', (value) => parse(usuarioComPerfisSchema, value), { signal: atual.signal }).then((resultado) => {
+        if (atual.signal.aborted) return;
+        if (resultado.success) setUsuario((anterior) => anterior ? resultado.data : anterior);
+        else if (resultado.status === 401) setUsuario(null);
+      });
+    }
+    window.addEventListener('focus', atualizarAcesso);
+    window.addEventListener(acessoRecusado, atualizarAcesso);
+    atualizarAcesso();
+    return () => {
+      controller?.abort();
+      window.removeEventListener('focus', atualizarAcesso);
+      window.removeEventListener(acessoRecusado, atualizarAcesso);
+    };
+  }, [temSessao, destino]);
+
+  useEffect(() => {
+    const base = `${tela ? titulos[tela] : 'Administrativo'} | Casa das Amêndoas`;
     document.title = ambiente === 'prd' ? base : `[${ambiente.toUpperCase()}] ${base}`;
-  }, [ambiente, tela, usuario]);
+  }, [ambiente, tela]);
 
   async function sair() {
     setSaindo(true);
@@ -149,7 +195,7 @@ function App() {
     setSaindo(false);
     if (resultado.success) {
       setUsuario(null);
-      setTela('pedidos');
+      setDestino('pedidos');
       setErro('');
     } else {
       setErro(resultado.mensagem);
@@ -160,17 +206,17 @@ function App() {
     <FaixaAmbiente ambiente={ambiente} />
     <main className="carregamento"><Identidade clara /><p className="status" role="status">Carregando o administrativo…</p></main>
   </>;
-  if (usuario === null) return <Login ambiente={ambiente} onLogin={setUsuario} />;
-  const podeOperarEstoque = perfisEstoque.includes(usuario.perfil);
+  if (usuario === null) return <Login ambiente={ambiente} onLogin={(conta) => { setDestino('pedidos'); setUsuario(conta); }} />;
 
-  function abrirTela(destino: Tela) {
-    setTela(destino);
+  function abrirTela(tela: Tela) {
+    setDestino(tela);
     document.getElementById('conteudo')?.focus();
     window.scrollTo(0, 0);
   }
 
-  function itemDeMenu(destino: Tela, total: number | null = null) {
-    return <button type="button" aria-current={tela === destino ? 'page' : undefined} onClick={() => abrirTela(destino)}>
+  function itemDeMenu(destino: Tela) {
+    const total = destino === 'cadastros' ? pendencias.total : null;
+    return <button key={destino} type="button" aria-current={tela === destino ? 'page' : undefined} onClick={() => abrirTela(destino)}>
       <Icone nome={destino} /><span>{titulos[destino]}{total !== null && total > 0 &&
         <span className="contador-cadastros"> ({total})</span>}</span>
     </button>;
@@ -182,38 +228,37 @@ function App() {
     <div className="workspace">
       <aside className="sidebar">
         <Identidade />
-        <nav aria-label="Administrativo" className="nav">
-          <span className="nav-label">Operação</span>
-          {itemDeMenu('pedidos')}
-          {podeOperarEstoque && itemDeMenu('estoque')}
-          {administrador && <>
-            <span className="nav-label">Administração</span>
-            {itemDeMenu('produtos')}
-            {itemDeMenu('cadastros', pendencias.total)}
-            {itemDeMenu('usuarios')}
-          </>}
-        </nav>
+        {navegacao.length > 0 && <nav aria-label="Módulos" className="nav">
+          {navegacao.map(({ nome, grupos }) => <section key={nome} className="nav-modulo" aria-label={nome}>
+            <h2 className="nav-label">{nome}</h2>
+            {grupos.map(({ nome, telas }) => nome
+              ? <div key={nome} className="nav-grupo" role="group" aria-label={nome}>
+                <span className="nav-subtitulo">{nome}</span>{telas.map(itemDeMenu)}
+              </div>
+              : telas.map(itemDeMenu))}
+          </section>)}
+        </nav>}
       </aside>
       <header className="masthead">
         <div className="masthead-title">
           <img src={simbolo} alt="Casa das Amêndoas" className="simbolo-compacto" />
           <span className="masthead-desktop">Painel administrativo</span>
-          <span className="masthead-mobile">{titulos[tela]}</span>
+          <span className="masthead-mobile">{tela ? titulos[tela] : 'Administrativo'}</span>
         </div>
         <div className="usuario">
-          <div><strong>{usuario.nome}</strong><small>{nomesDePerfil[usuario.perfil]}</small></div>
+          <div><strong>{usuario.nome}</strong><small>{perfis.map((perfil) => perfisIniciais[perfil].nome).join(' · ')}</small></div>
           <button type="button" className="secondary" disabled={saindo} onClick={sair}><Icone nome="sair" /> Sair</button>
         </div>
       </header>
       <main id="conteudo" className="main" tabIndex={-1}>
         {erro && <p role="alert" className="erro">{erro}</p>}
-        {tela === 'pedidos' && <Pedidos usuarioId={usuario.id} podeRegistrar={usuario.perfil !== 'estoque'}
-          podeExpedir={podeOperarEstoque} podeAutorizar={administrador || usuario.perfil === 'gerente'}
-          cadastros={administrador ? { ...pendencias, abrir: () => abrirTela('cadastros') } : null} />}
-        {tela === 'estoque' && podeOperarEstoque && <Estoque usuarioId={usuario.id} />}
-        {tela === 'produtos' && administrador && <Produtos usuarioId={usuario.id} />}
-        {tela === 'cadastros' && administrador && <CadastrosPendentes aoAtualizar={pendencias.atualizar} />}
-        {tela === 'usuarios' && administrador && <Usuarios usuarioAtual={usuario} />}
+        {!tela && <EstadoVazio titulo="Nenhum módulo disponível" descricao="Seus perfis ainda não têm acesso às rotinas publicadas no ADM." />}
+        {tela === 'pedidos' && <Pedidos usuarioId={usuario.id} perfis={perfis}
+          cadastros={podeConferir ? { ...pendencias, abrir: () => abrirTela('cadastros') } : null} />}
+        {tela === 'estoque' && <Estoque usuarioId={usuario.id} />}
+        {tela === 'produtos' && <Produtos usuarioId={usuario.id} />}
+        {tela === 'cadastros' && <CadastrosPendentes aoAtualizar={pendencias.atualizar} />}
+        {tela === 'usuarios' && <Usuarios usuarioAtual={usuario} aoEditarContaAtual={setUsuario} />}
       </main>
     </div>
   </>;

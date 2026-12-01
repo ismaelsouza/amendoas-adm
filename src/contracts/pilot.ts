@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
-export const perfilSchema = v.picklist(['administrador', 'gerente', 'estoque', 'balcao', 'vendedor']);
-export type Perfil = v.InferOutput<typeof perfilSchema>;
+import { perfilSchema, perfisSchema } from './acesso.js';
+import type { Perfil } from './acesso.js';
 export const id = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(4_294_967_295));
 export const texto = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120));
 const login = v.pipe(v.string(), v.trim(), v.toLowerCase(), v.regex(/^[a-z0-9._-]{3,60}$/));
@@ -11,18 +11,35 @@ export const dataIso = v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2
     return Number.isFinite(timestamp.getTime()) && timestamp.toISOString() === value;
   }));
 
-export const sessaoSchema = v.object({ id, nome: texto, login, perfil: perfilSchema });
-export type Usuario = v.InferOutput<typeof sessaoSchema>;
+const usuarioSchema = v.object({ id, nome: texto, login });
+export type Usuario = v.InferOutput<typeof usuarioSchema>;
+export const usuarioComPerfisSchema = v.object({ ...usuarioSchema.entries, perfis: perfisSchema });
+export type UsuarioComPerfis = v.InferOutput<typeof usuarioComPerfisSchema>;
 export const loginSchema = v.strictObject({
   login,
   senha: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
 });
 const novaSenha = v.pipe(v.string(), v.minLength(12), v.maxLength(128));
-export const novoUsuarioSchema = v.strictObject({ nome: texto, login, perfil: perfilSchema, senha: novaSenha });
-export const alterarUsuarioSchema = v.strictObject({
-  nome: texto, login, perfil: perfilSchema, senha: v.exactOptional(novaSenha),
+const conta = { nome: texto, login };
+function comPerfis<T extends { perfil: Perfil }>(dados: T): Omit<T, 'perfil'> & { perfis: Perfil[] } {
+  const { perfil, ...usuario } = dados;
+  return { ...usuario, perfis: [perfil] };
+}
+export const novoUsuarioSchema = v.union([
+  v.strictObject({ ...conta, perfis: v.pipe(perfisSchema, v.minLength(1)), senha: novaSenha }),
+  v.pipe(v.strictObject({ ...conta, perfil: perfilSchema, senha: novaSenha }), v.transform(comPerfis)),
+]);
+export const alterarUsuarioSchema = v.union([
+  v.strictObject({ ...conta, perfis: perfisSchema, senha: v.exactOptional(novaSenha) }),
+  v.pipe(v.strictObject({ ...conta, perfil: perfilSchema, senha: v.exactOptional(novaSenha) }), v.transform(comPerfis)),
+]);
+export const usuariosSchema = v.object({ usuarios: v.array(usuarioComPerfisSchema) });
+export const historicoDeAtribuicoesSchema = v.object({
+  alteracoes: v.array(v.object({
+    autorId: id, autor: texto, quando: dataIso, perfil: perfilSchema, mudanca: v.picklist(['adicionado', 'retirado']),
+  })),
+  proximoAntesDe: v.nullable(id),
 });
-export const usuariosSchema = v.object({ usuarios: v.array(sessaoSchema) });
 export const unidadeSchema = v.picklist(['pacote', 'caixa', 'kg']);
 export const quantidade = v.pipe(v.string(), v.regex(/^\d{1,6}(\.\d{1,3})?$/), v.check((value) => Number(value) > 0));
 export const preco = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(999_999_999));

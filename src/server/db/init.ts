@@ -8,7 +8,6 @@ const tables = [
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(120) NOT NULL,
     login VARCHAR(60) NOT NULL UNIQUE,
-    perfil ENUM('administrador', 'gerente', 'estoque', 'balcao', 'vendedor') NOT NULL,
     senha_hash VARCHAR(192) NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS sessoes (

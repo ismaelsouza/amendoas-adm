@@ -6,9 +6,11 @@ import { rateLimit } from 'express-rate-limit';
 import type { Pool } from 'mariadb';
 import multer from 'multer';
 import * as v from 'valibot';
-import { cancelarSaldoSchema, perfisCancelamento } from '../contracts/cancellations.js';
+import { permite } from '../contracts/acesso.js';
+import type { Acao, Canal, Escopo } from '../contracts/acesso.js';
+import { cancelarSaldoSchema } from '../contracts/cancellations.js';
 import { cabecalhoUploadFoto, consultaProdutosSchema, editarProdutoSchema, limiteFotoBytes, novoProdutoSchema } from '../contracts/catalogo.js';
-import { perfisCorrecao, solicitarCorrecaoSchema } from '../contracts/corrections.js';
+import { solicitarCorrecaoSchema } from '../contracts/corrections.js';
 import { recebimentoSchema } from '../contracts/delivery.js';
 import { saidaEstoqueSchema } from '../contracts/dispatch.js';
 import { cnpjSchema, novoClienteCampoSchema } from '../contracts/field-customers.js';
@@ -16,13 +18,13 @@ import { loginWebSchema } from '../contracts/login-web.js';
 import {
   alterarUsuarioSchema, loginSchema, novoUsuarioSchema, vendaBalcaoSchema, vendaCampoSchema,
 } from '../contracts/pilot.js';
-import type { Ambiente, Perfil, Usuario } from '../contracts/pilot.js';
+import type { Ambiente, UsuarioComPerfis } from '../contracts/pilot.js';
 import { devolucaoSchema } from '../contracts/returns.js';
-import { entradaEstoqueSchema, perfisEstoque } from '../contracts/stock.js';
+import { entradaEstoqueSchema } from '../contracts/stock.js';
 import {
-  alterarUsuario, consultarSessao, criarSessao, criarUsuario, encerrarSessao, listarUsuarios, sessionDurationMs,
+  alterarUsuario, consultarHistoricoDeAtribuicoes, consultarSessao, criarSessao, criarUsuario, encerrarSessao,
+  listarUsuarios, sessionDurationMs,
 } from './accounts.js';
-import type { Canal } from './accounts.js';
 import { registrarCancelamento } from './cancellations.js';
 import { cadastrarProduto, editarProduto, listarProdutos } from './catalogo.js';
 import { aprovarCorrecao, consultarCorrecoes, solicitarCorrecao } from './corrections.js';
@@ -39,8 +41,6 @@ import { consultarEntrada, consultarSaldos, listarApresentacoesEstoque, registra
 
 const cookieName = 'amendoas_sessao';
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
-const filaPerfis: Perfil[] = ['administrador', 'gerente', 'estoque', 'balcao'];
-const balcaoPerfis: Perfil[] = ['administrador', 'gerente', 'balcao'];
 const validarId = v.pipe(v.string(), v.regex(/^[1-9]\d{0,9}$/), v.transform(Number), v.maxValue(4_294_967_295));
 const verificacaoIndisponivel = 'A verificação do login do ADM está indisponível. Tente novamente em instantes.';
 const lerUploadFoto = multer({
@@ -135,7 +135,9 @@ export function createApp(db: Pool, {
     }
   });
 
-  async function autorizar(req: Request, res: Response, canal: Canal, perfis: readonly Perfil[]): Promise<Usuario | null> {
+  async function autorizar(
+    req: Request, res: Response, canal: Canal, acao?: Acao, escopo?: Escopo,
+  ): Promise<UsuarioComPerfis | null> {
     const token = tokenDe(req, canal);
     // Distingue um usuário do outro canal de um cliente sem autenticação.
     const outroCanal = canal === 'app' ? 'web' : 'app';
@@ -149,7 +151,7 @@ export function createApp(db: Pool, {
       }
       return null;
     }
-    if (!perfis.includes(usuario.perfil)) {
+    if (acao && !permite(usuario.perfis, canal, acao, escopo)) {
       erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
       return null;
     }
@@ -181,7 +183,8 @@ export function createApp(db: Pool, {
         res.cookie(cookieName, sessao.token, { ...cookieOptions, maxAge: sessionDurationMs });
         res.json(sessao.usuario);
       } else {
-        res.json(sessao);
+        const { perfis: _, ...usuario } = sessao.usuario;
+        res.json({ token: sessao.token, usuario: { ...usuario, perfil: 'vendedor' } });
       }
     });
     api.delete('/sessao/' + canal, async (req, res) => {
@@ -194,18 +197,18 @@ export function createApp(db: Pool, {
     });
   }
   api.get('/sessao/web', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', filaPerfis);
+    const usuario = await autorizar(req, res, 'web');
     if (usuario) res.json(usuario);
   });
 
   api.get('/pedidos', async (req, res) => {
-    if (!await autorizar(req, res, 'web', filaPerfis)) return;
+    if (!await autorizar(req, res, 'web', 'consultarPedidos')) return;
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarPedidos(db, cursor.output));
   });
   api.post('/pedidos/:numero/confirmacao', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', ['administrador', 'gerente']);
+    const usuario = await autorizar(req, res, 'web', 'confirmarCampo');
     if (!usuario) return;
     if (!req.is('application/json')) return erro(res, 415, 'Envie JSON.');
     const numero = v.safeParse(validarId, req.params.numero);
@@ -214,13 +217,13 @@ export function createApp(db: Pool, {
     res.sendStatus(204);
   });
   api.get('/produtos', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const consulta = v.safeParse(consultaProdutosSchema, req.query);
     if (!consulta.success) return erro(res, 400, 'Confira o termo de busca e o número da página.');
     res.json(await listarProdutos(db, consulta.output));
   });
   api.post('/produtos', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const multipart = req.is('multipart/form-data');
     if (multipart && !await receberUploadFoto(req, res)) return;
     const dados = multipart
@@ -234,7 +237,7 @@ export function createApp(db: Pool, {
     res.status(resultado.criado ? 201 : 200).json(resultado.data);
   });
   api.patch('/produtos/:id', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     const dados = v.safeParse(editarProdutoSchema, req.body);
     if (!id.success || !dados.success) return erro(res, 400, 'Confira o nome do produto e os dados das apresentações.');
@@ -246,7 +249,7 @@ export function createApp(db: Pool, {
     }
   });
   api.get('/produtos/:id/foto', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     if (!id.success) return erro(res, 400, 'Confira o produto.');
     const foto = await consultarFoto(db, id.output);
@@ -254,7 +257,7 @@ export function createApp(db: Pool, {
     res.type('image/webp').set('X-Content-Type-Options', 'nosniff').end(foto);
   });
   api.put('/produtos/:id/foto', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     if (!id.success) return erro(res, 400, 'Confira o produto.');
     if (!req.is('multipart/form-data')) return erro(res, 415, 'Escolha um arquivo de foto.');
@@ -266,25 +269,25 @@ export function createApp(db: Pool, {
     res.json({ versao: foto.data.versao });
   });
   api.delete('/produtos/:id/foto', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     if (!id.success) return erro(res, 400, 'Confira o produto.');
     await removerFoto(db, id.output);
     res.sendStatus(204);
   });
   api.get('/cadastros/balcao', async (req, res) => {
-    if (await autorizar(req, res, 'web', balcaoPerfis)) res.json(await listarCadastros(db));
+    if (await autorizar(req, res, 'web', 'consultarCadastrosBalcao')) res.json(await listarCadastros(db));
   });
   api.get('/cadastros/campo/catalogo', async (req, res) => {
-    if (!await autorizar(req, res, 'app', ['vendedor'])) return;
+    if (!await autorizar(req, res, 'app', 'consultarCadastrosCampo')) return;
     res.json({ apresentacoes: await listarApresentacoesDeCampo(db, null) });
   });
   api.get('/cadastros/campo/clientes', async (req, res) => {
-    if (!await autorizar(req, res, 'app', ['vendedor'])) return;
+    if (!await autorizar(req, res, 'app', 'consultarCadastrosCampo')) return;
     res.json({ clientes: await listarClientesDeCampo(db) });
   });
   api.get('/cadastros/campo/cliente', async (req, res) => {
-    if (!await autorizar(req, res, 'app', ['vendedor'])) return;
+    if (!await autorizar(req, res, 'app', 'consultarCadastrosCampo')) return;
     const porId = req.query.id !== undefined;
     if (porId && req.query.cnpj !== undefined) return erro(res, 400, 'Informe só o CNPJ ou o ID do cliente.');
     const chave = porId ? v.safeParse(validarId, req.query.id) : v.safeParse(cnpjSchema, req.query.cnpj);
@@ -294,7 +297,7 @@ export function createApp(db: Pool, {
     res.json(catalogo);
   });
   api.post('/cadastros/campo/cliente', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'cadastrarClienteCampo');
     if (!vendedor) return;
     const dados = v.safeParse(novoClienteCampoSchema, req.body);
     if (!dados.success) return erro(res, 400, 'Confira o CNPJ, o nome, o telefone com DDD e o endereço completo.');
@@ -303,17 +306,17 @@ export function createApp(db: Pool, {
     res.status(201).json(catalogo);
   });
   api.get('/cadastros/conferencia', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'conferirCadastros')) return;
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarCadastrosPendentes(db, cursor.output));
   });
   api.get('/cadastros/conferencia/total', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'conferirCadastros')) return;
     res.json({ total: await totalCadastrosPendentes(db) });
   });
   api.post('/cadastros/conferencia/:cliente/conferir', async (req, res) => {
-    const administrador = await autorizar(req, res, 'web', ['administrador']);
+    const administrador = await autorizar(req, res, 'web', 'conferirCadastros');
     if (!administrador) return;
     const cliente = v.safeParse(validarId, req.params.cliente);
     if (!cliente.success) return erro(res, 400, 'Cliente inválido.');
@@ -321,14 +324,14 @@ export function createApp(db: Pool, {
     res.sendStatus(204);
   });
   api.get('/pedidos/campo', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarPedidos', 'proprio');
     if (!vendedor) return;
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarPedidosDoVendedor(db, vendedor.id, cursor.output));
   });
   api.get('/pedidos/campo/:numero/entregas', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarEntregas', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Número do pedido inválido.');
@@ -337,7 +340,7 @@ export function createApp(db: Pool, {
     res.json(resumoParaVendedor(entrega));
   });
   api.get('/pedidos/campo/:numero', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarPedidos', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Número do pedido inválido.');
@@ -346,7 +349,7 @@ export function createApp(db: Pool, {
     res.json(pedido);
   });
   api.get('/pedidos/campo/:numero/correcoes', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarCorrecoes', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
@@ -355,7 +358,7 @@ export function createApp(db: Pool, {
     res.json({ ...r, correcoes: r.correcoes.map(({ autorizadaPor: _, solicitadaPor: __, ...correcao }) => correcao) });
   });
   api.post('/pedidos/campo/:numero/correcoes', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'solicitarCorrecao', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const dados = v.safeParse(solicitarCorrecaoSchema, req.body);
@@ -365,8 +368,8 @@ export function createApp(db: Pool, {
   for (const origem of ['balcao', 'campo'] as const) {
     api.post('/pedidos/' + origem, async (req, res) => {
       const usuario = origem === 'campo'
-        ? await autorizar(req, res, 'app', ['vendedor'])
-        : await autorizar(req, res, 'web', balcaoPerfis);
+        ? await autorizar(req, res, 'app', 'registrarCampo')
+        : await autorizar(req, res, 'web', 'registrarBalcao');
       if (!usuario) return;
       const dados = origem === 'campo'
         ? v.safeParse(vendaCampoSchema, req.body)
@@ -386,7 +389,7 @@ export function createApp(db: Pool, {
   }
 
   api.get('/pedidos/:numero/saidas', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarSaida')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const expedicao = await consultarExpedicao(db, numero.output, agora());
@@ -394,7 +397,7 @@ export function createApp(db: Pool, {
     res.json(expedicao);
   });
   api.post('/pedidos/:numero/saidas', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisEstoque);
+    const usuario = await autorizar(req, res, 'web', 'registrarSaida');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const dados = v.safeParse(saidaEstoqueSchema, req.body);
@@ -418,7 +421,7 @@ export function createApp(db: Pool, {
   });
 
   api.get('/pedidos/:numero/entregas', async (req, res) => {
-    if (!await autorizar(req, res, 'web', filaPerfis)) return;
+    if (!await autorizar(req, res, 'web', 'consultarEntregas')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const entregas = await consultarEntregas(db, numero.output);
@@ -426,7 +429,7 @@ export function createApp(db: Pool, {
     res.json(entregas);
   });
   api.get('/pedidos/:numero/correcoes', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisCorrecao)) return;
+    if (!await autorizar(req, res, 'web', 'consultarCorrecoes')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const r = await consultarCorrecoes(db, numero.output);
@@ -434,7 +437,7 @@ export function createApp(db: Pool, {
     res.json(r);
   });
   api.post('/pedidos/:numero/correcoes/:correcao/aprovacao', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisCorrecao);
+    const usuario = await autorizar(req, res, 'web', 'aprovarCorrecao');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const correcao = v.safeParse(validarId, req.params.correcao);
@@ -442,7 +445,7 @@ export function createApp(db: Pool, {
     responderCorrecao(res, await aprovarCorrecao(db, usuario, numero.output, correcao.output, agora));
   });
   api.post('/pedidos/:numero/cancelamentos', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisCancelamento);
+    const usuario = await autorizar(req, res, 'web', 'cancelarPendente');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const dados = v.safeParse(cancelarSaldoSchema, req.body);
@@ -460,7 +463,7 @@ export function createApp(db: Pool, {
     }
   });
   api.post('/pedidos/:numero/saidas/:saida/recebimento', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', filaPerfis);
+    const usuario = await autorizar(req, res, 'web', 'confirmarRecebimento', 'retirada');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const saida = v.safeParse(validarId, req.params.saida);
@@ -481,7 +484,7 @@ export function createApp(db: Pool, {
   });
 
   api.get('/pedidos/:numero/saidas/:saida/devolucoes', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarDevolucoes')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const saida = v.safeParse(validarId, req.params.saida);
     if (!numero.success || !saida.success) return erro(res, 400, 'Confira o pedido e a remessa.');
@@ -490,7 +493,7 @@ export function createApp(db: Pool, {
     res.json(resultado);
   });
   api.post('/pedidos/:numero/saidas/:saida/devolucoes', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisEstoque);
+    const usuario = await autorizar(req, res, 'web', 'registrarDevolucao');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const saida = v.safeParse(validarId, req.params.saida);
@@ -512,13 +515,13 @@ export function createApp(db: Pool, {
   });
 
   api.get('/estoque/apresentacoes', async (req, res) => {
-    if (await autorizar(req, res, 'web', perfisEstoque)) res.json(await listarApresentacoesEstoque(db));
+    if (await autorizar(req, res, 'web', 'consultarEstoque')) res.json(await listarApresentacoesEstoque(db));
   });
   api.get('/estoque/faltas-para-despacho', async (req, res) => {
-    if (await autorizar(req, res, 'web', perfisEstoque)) res.json(await consultarFaltasParaDespacho(db, agora()));
+    if (await autorizar(req, res, 'web', 'consultarEstoque')) res.json(await consultarFaltasParaDespacho(db, agora()));
   });
   api.get('/estoque/saldos/:apresentacaoId', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarEstoque')) return;
     const id = v.safeParse(validarId, req.params.apresentacaoId);
     if (!id.success) return erro(res, 400, 'Confira a apresentação.');
     const saldos = await consultarSaldos(db, id.output, agora());
@@ -526,7 +529,7 @@ export function createApp(db: Pool, {
     res.json(saldos);
   });
   api.get('/estoque/entradas/:numero', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarEstoque')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número da entrada.');
     const entrada = await consultarEntrada(db, numero.output);
@@ -534,7 +537,7 @@ export function createApp(db: Pool, {
     res.json(entrada);
   });
   api.post('/estoque/entradas', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisEstoque);
+    const usuario = await autorizar(req, res, 'web', 'registrarEntrada');
     if (!usuario) return;
     const dados = v.safeParse(entradaEstoqueSchema, req.body);
     if (!dados.success) return erro(res, 400, 'Confira apresentação, códigos, validades e quantidades. Não repita lote e validade.');
@@ -548,24 +551,31 @@ export function createApp(db: Pool, {
   });
 
   api.get('/usuarios', async (req, res) => {
-    if (await autorizar(req, res, 'web', ['administrador'])) res.json({ usuarios: await listarUsuarios(db) });
+    if (await autorizar(req, res, 'web', 'gerirUsuarios')) res.json({ usuarios: await listarUsuarios(db) });
+  });
+  api.get('/usuarios/:id/historico-de-atribuicoes', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'gerirUsuarios')) return;
+    const id = v.safeParse(validarId, req.params.id);
+    const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
+    if (!id.success || !cursor.success) return erro(res, 400, 'Confira o usuário e a página.');
+    res.json(await consultarHistoricoDeAtribuicoes(db, id.output, cursor.output));
   });
   api.post('/usuarios', async (req, res) => {
-    const administrador = await autorizar(req, res, 'web', ['administrador']);
+    const administrador = await autorizar(req, res, 'web', 'gerirUsuarios');
     if (!administrador) return;
     const dados = v.safeParse(novoUsuarioSchema, req.body);
-    if (!dados.success) return erro(res, 400, 'Confira nome, login, perfil e senha de pelo menos 12 caracteres.');
-    const usuario = await criarUsuario(db, administrador.id, dados.output);
+    if (!dados.success) return erro(res, 400, 'Confira nome, login, perfis do mesmo canal e senha de pelo menos 12 caracteres.');
+    const usuario = await criarUsuario(db, administrador.id, dados.output, agora);
     if (!usuario) return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
     res.status(201).json(usuario);
   });
   api.patch('/usuarios/:id', async (req, res) => {
-    const administrador = await autorizar(req, res, 'web', ['administrador']);
+    const administrador = await autorizar(req, res, 'web', 'gerirUsuarios');
     if (!administrador) return;
     const id = v.safeParse(validarId, req.params.id);
     const dados = v.safeParse(alterarUsuarioSchema, req.body);
-    if (!id.success || !dados.success) return erro(res, 400, 'Confira os dados do usuário.');
-    const resultado = await alterarUsuario(db, administrador, id.output, dados.output);
+    if (!id.success || !dados.success) return erro(res, 400, 'Confira os dados do usuário e escolha perfis do mesmo canal.');
+    const resultado = await alterarUsuario(db, administrador.id, id.output, dados.output, agora);
     if (resultado.success) {
       res.json(resultado.data);
     } else if (resultado.error === 'perfilProprio') {
