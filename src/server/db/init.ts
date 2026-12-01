@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import type { Pool } from 'mariadb';
 import { openDb } from './config.js';
+import { migrarPerfisDoPiloto } from './perfis.js';
 
 const tables = [
   `CREATE TABLE IF NOT EXISTS usuarios (
@@ -250,6 +251,7 @@ export async function initDb(db: Pool): Promise<void> {
     ADD COLUMN IF NOT EXISTS confirmado_em VARCHAR(35) NULL,
     ADD COLUMN IF NOT EXISTS confirmado_por INT UNSIGNED NULL REFERENCES usuarios(id)`);
   await vincularApresentacoesLegadas(db);
+  await migrarPerfisDoPiloto(db);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -6,7 +6,9 @@ import { checkPassword, hashPassword } from './password.js';
 
 export type Canal = 'app' | 'web';
 type Conta = InferOutput<typeof alterarUsuarioSchema>;
-const columns = 'id, nome, login, perfil';
+const colunasUsuario = 'u.id, u.nome, u.login, p.codigo AS perfil';
+const atribuicoes = `JOIN usuarios_perfis up ON up.usuario_id = u.id
+  JOIN perfis p ON p.codigo = up.perfil_codigo`;
 export const sessionDurationMs = 24 * 60 * 60 * 1000;
 
 function digest(token: string): Buffer {
@@ -17,33 +19,32 @@ export async function criarSessao(db: Pool, canal: Canal, login: string, senha: 
   usuario: Usuario; token: string;
 } | null> {
   const [row] = await db.query<(Usuario & { senhaHash: string })[]>(
-    `SELECT ${columns}, senha_hash AS senhaHash FROM usuarios WHERE login = ?`, [login],
+    `SELECT ${colunasUsuario}, u.senha_hash AS senhaHash FROM usuarios u ${atribuicoes}
+     WHERE u.login = ? AND p.canal = ?`, [login, canal],
   );
   const valida = await checkPassword(senha, row?.senhaHash);
   if (!valida || !row) return null;
 
   const { senhaHash, ...usuario } = row;
-  if ((canal === 'app') !== (usuario.perfil === 'vendedor')) return null;
   const token = randomBytes(32).toString('base64url');
   const agora = Date.now();
   await db.query('DELETE FROM sessoes WHERE expira_em <= ?', [agora]);
   const resultado = await db.query<{ affectedRows: number }>(
     `INSERT INTO sessoes (token_hash, usuario_id, canal, expira_em)
-     SELECT ?, id, ?, ? FROM usuarios
-     WHERE id = ? AND BINARY senha_hash = ? AND perfil = ?`,
-    [digest(token), canal, agora + sessionDurationMs, usuario.id, senhaHash, usuario.perfil],
+     SELECT ?, u.id, ?, ? FROM usuarios u ${atribuicoes}
+     WHERE u.id = ? AND BINARY u.senha_hash = ? AND p.codigo = ? AND p.canal = ?`,
+    [digest(token), canal, agora + sessionDurationMs, usuario.id, senhaHash, usuario.perfil, canal],
   );
   return resultado.affectedRows ? { usuario, token } : null;
 }
 
 export async function consultarSessao(db: Pool, canal: Canal, token: string): Promise<Usuario | null> {
   const [usuario] = await db.query<Usuario[]>(
-    `SELECT u.id, u.nome, u.login, u.perfil FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
-     WHERE s.token_hash = ? AND s.canal = ? AND s.expira_em > ?`,
+    `SELECT ${colunasUsuario} FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
+     ${atribuicoes} WHERE s.token_hash = ? AND s.canal = ? AND p.canal = s.canal AND s.expira_em > ?`,
     [digest(token), canal, Date.now()],
   );
-  if (!usuario || (canal === 'app') !== (usuario.perfil === 'vendedor')) return null;
-  return usuario;
+  return usuario ?? null;
 }
 
 export async function encerrarSessao(db: Pool, canal: Canal, token: string): Promise<void> {
@@ -51,7 +52,7 @@ export async function encerrarSessao(db: Pool, canal: Canal, token: string): Pro
 }
 
 export async function listarUsuarios(db: Pool): Promise<Usuario[]> {
-  return db.query<Usuario[]>(`SELECT ${columns} FROM usuarios ORDER BY nome, id`);
+  return db.query<Usuario[]>(`SELECT ${colunasUsuario} FROM usuarios u ${atribuicoes} ORDER BY u.nome, u.id`);
 }
 
 export async function criarUsuario(
@@ -110,4 +111,3 @@ export async function alterarUsuario(
     conexao.release();
   }
 }
-

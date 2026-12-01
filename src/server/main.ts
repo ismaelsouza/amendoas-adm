@@ -17,7 +17,9 @@ if (recaptcha === 'invalida') {
 }
 const db = openDb();
 try {
-  await db.query('SELECT 1 FROM usuarios LIMIT 1');
+  await db.query(`SELECT 1 FROM usuarios u
+    JOIN usuarios_perfis up ON up.usuario_id = u.id
+    JOIN perfis p ON p.codigo = up.perfil_codigo LIMIT 1`);
   if (config.TRUST_LOOPBACK_PROXY === 'true' && config.HOST !== '127.0.0.1') {
     throw new Error('O proxy de homologação exige HOST=127.0.0.1.');
   }
