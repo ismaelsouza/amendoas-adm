@@ -41,8 +41,8 @@ export async function criarSessao(db: Pool, canal: Canal, login: string, senha: 
 export async function consultarSessao(db: Pool, canal: Canal, token: string): Promise<Usuario | null> {
   const [usuario] = await db.query<Usuario[]>(
     `SELECT ${colunasUsuario} FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
-     ${atribuicoes} WHERE s.token_hash = ? AND s.canal = ? AND p.canal = s.canal AND s.expira_em > ?`,
-    [digest(token), canal, Date.now()],
+     ${atribuicoes} WHERE s.token_hash = ? AND s.canal = ? AND p.canal = ? AND s.expira_em > ?`,
+    [digest(token), canal, canal, Date.now()],
   );
   return usuario ?? null;
 }
