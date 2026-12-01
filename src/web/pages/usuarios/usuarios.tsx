@@ -139,7 +139,7 @@ function Conta({ usuario, usuarioAtual, catalogo, onSaved, onCancel }: {
 }) {
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
-  const [perfis, setPerfis] = useState<Perfil[]>(usuario?.perfis ?? ['vendedor']);
+  const [perfis, setPerfis] = useState<Perfil[]>(usuario?.perfis ?? []);
   const proprioPerfil = usuario?.id === usuarioAtual.id;
 
   async function salvar(event: FormEvent<HTMLFormElement>) {
