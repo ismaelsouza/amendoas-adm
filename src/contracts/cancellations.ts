@@ -1,7 +1,6 @@
 import * as v from 'valibot';
 import { dataIso, id, quantidade, texto } from './pilot.js';
 
-export const perfisCancelamento = ['administrador', 'gerente'] as const;
 const cancelamentoId = v.pipe(v.string(), v.uuid(), v.toLowerCase());
 const motivo = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(240));
 const item = v.strictObject({ apresentacaoId: id, quantidade });

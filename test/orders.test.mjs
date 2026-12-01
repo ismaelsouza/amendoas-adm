@@ -109,23 +109,20 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   assert.equal((await request('/pedidos/campo/' + confirmacaoDoSegundo.numero, { token: outroToken })).status, 200);
   assert.equal((await request('/pedidos/campo/' + confirmacaoDoSegundo.numero, { token })).status, 404);
 
-  // Simula uma conta anterior ao preenchimento, já com sessão e pedido gravados.
-  await db.query('DELETE FROM usuarios_perfis WHERE usuario_id = ?', [segundoVendedor.id]);
-  assert.equal((await request('/pedidos/campo/' + confirmacaoDoSegundo.numero, { token: outroToken })).status, 401);
-  await initDb(db);
-  await initDb(db);
-  assert.deepEqual(await perfisDaConta(segundoVendedor.id), ['vendedor']);
-  assert.equal((await request('/pedidos/campo/' + confirmacaoDoSegundo.numero, { token: outroToken })).status, 200);
   const novoLogin = await request('/sessao/app', { body: { login: segundoVendedor.login, senha: password } });
   assert.equal(novoLogin.status, 200);
-  assert.deepEqual((await novoLogin.json()).usuario, segundoVendedor);
+  assert.deepEqual((await novoLogin.json()).usuario, {
+    id: segundoVendedor.id, nome: segundoVendedor.nome, login: segundoVendedor.login, perfil: 'vendedor',
+  });
 
   const rotaUsuario = '/usuarios/' + segundoVendedor.id;
   const alteracao = { nome: segundoVendedor.nome, login: segundoVendedor.login, perfil: 'estoque' };
   assert.equal((await request(rotaUsuario, { cookie: estoque, method: 'PATCH', body: alteracao })).status, 403);
   const atualizado = await request(rotaUsuario, { cookie, method: 'PATCH', body: alteracao });
   assert.equal(atualizado.status, 200);
-  assert.equal((await atualizado.json()).perfil, 'estoque');
+  assert.deepEqual((await atualizado.json()).perfis, ['estoque']);
+  await initDb(db);
+  await initDb(db);
   assert.deepEqual(await perfisDaConta(segundoVendedor.id), ['estoque']);
   assert.equal((await request('/pedidos/campo/' + gravado.numero, { token: outroToken })).status, 401);
   const novoAcesso = await login('web', segundoVendedor.login);

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { parse, safeParse } from 'valibot';
+import { permite } from '../../../contracts/acesso.js';
+import type { Perfil } from '../../../contracts/acesso.js';
 import { confirmacaoRecebimentoSchema, entregasSchema, recebimentoSchema, situacaoEntrega } from '../../../contracts/delivery.js';
 import type { Entregas, Recebimento } from '../../../contracts/delivery.js';
 import { api, json } from '../../shared/api/index.js';
@@ -130,9 +132,11 @@ function ReceberRemessa({ remessa, pedido, chave, onSaved, onConflict }: {
   </form>;
 }
 
-export function EntregasPedido({ pedidoNumero, usuarioId, podeConfirmarQualquerRemessa, podeCancelar }: {
-  pedidoNumero: number; usuarioId: number; podeConfirmarQualquerRemessa: boolean; podeCancelar: boolean;
+export function EntregasPedido({ pedidoNumero, usuarioId, perfis }: {
+  pedidoNumero: number; usuarioId: number; perfis: readonly Perfil[];
 }) {
+  const podeVerDevolucoes = permite(perfis, 'web', 'consultarDevolucoes');
+  const podeCancelar = permite(perfis, 'web', 'cancelarPendente');
   const [entregas, setEntregas] = useState<Entregas | null>(null);
   const [consultando, setConsultando] = useState(true);
   const [erro, setErro] = useState('');
@@ -201,7 +205,8 @@ export function EntregasPedido({ pedidoNumero, usuarioId, podeConfirmarQualquerR
       {entregas.remessas.length > 0 && <h3>Remessas do pedido</h3>}
       {entregas.remessas.map((remessa) => {
         const registro = remessa.recebimento;
-        const podeConfirmar = podeConfirmarQualquerRemessa || remessa.modalidade === 'retirada';
+        const escopo = remessa.modalidade === 'retirada' ? 'retirada' : 'operacao';
+        const podeConfirmar = permite(perfis, 'web', 'confirmarRecebimento', escopo);
         return <article key={remessa.numero} className="historico-entrega remessa-cartao">
           <header className="painel-titulo">
             <h4>Remessa nº {remessa.numero} · {modalidades[remessa.modalidade]}</h4>
@@ -223,11 +228,11 @@ export function EntregasPedido({ pedidoNumero, usuarioId, podeConfirmarQualquerR
                 </tr>;
               })}</tbody>
             </table></div>
-            {podeConfirmarQualquerRemessa && <button type="button" className="secondary" aria-expanded={devolucoesAbertas === remessa.numero}
+            {podeVerDevolucoes && <button type="button" className="secondary" aria-expanded={devolucoesAbertas === remessa.numero}
               onClick={() => setDevolucoesAbertas(devolucoesAbertas === remessa.numero ? null : remessa.numero)}>
               {devolucoesAbertas === remessa.numero ? 'Fechar devoluções' : 'Devoluções'}
             </button>}
-            {podeConfirmarQualquerRemessa && devolucoesAbertas === remessa.numero &&
+            {podeVerDevolucoes && devolucoesAbertas === remessa.numero &&
               <DevolucoesRemessa pedido={pedidoNumero} remessa={remessa.numero} usuario={usuarioId} />}
           </> : <>
             <p>Recebimento ainda não confirmado.</p>

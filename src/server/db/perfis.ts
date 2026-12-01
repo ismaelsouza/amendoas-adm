@@ -1,4 +1,5 @@
 import type { Pool } from 'mariadb';
+import { codigosDosPerfis, perfisIniciais } from '../../contracts/acesso.js';
 
 export async function migrarPerfisDoPiloto(db: Pool): Promise<void> {
   await db.query(`CREATE TABLE IF NOT EXISTS perfis (
@@ -10,35 +11,46 @@ export async function migrarPerfisDoPiloto(db: Pool): Promise<void> {
     perfil_codigo VARCHAR(60) CHARACTER SET ascii COLLATE ascii_bin NOT NULL REFERENCES perfis(codigo),
     PRIMARY KEY (usuario_id, perfil_codigo)
   ) ENGINE=InnoDB`);
-  await db.query(`INSERT INTO perfis (codigo, canal) VALUES
-    ('administrador', 'web'), ('gerente', 'web'), ('estoque', 'web'), ('balcao', 'web'), ('vendedor', 'app')
-    ON DUPLICATE KEY UPDATE codigo = VALUES(codigo)`);
-
-  // As versões de perfil único ainda gravam em usuarios.perfil, inclusive durante um rollback.
-  await db.query(`CREATE TRIGGER IF NOT EXISTS atualizar_atribuicao_do_piloto AFTER UPDATE ON usuarios
-    FOR EACH ROW
-    BEGIN
-      IF NEW.perfil <> OLD.perfil THEN
-        DELETE FROM usuarios_perfis WHERE usuario_id = NEW.id AND perfil_codigo = OLD.perfil;
-        INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (NEW.id, NEW.perfil);
-      END IF;
-    END`);
-  await db.query(`CREATE TRIGGER IF NOT EXISTS atribuir_perfil_do_piloto AFTER INSERT ON usuarios
-    FOR EACH ROW
-    INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (NEW.id, NEW.perfil)`);
+  await db.batch(`INSERT INTO perfis (codigo, canal) VALUES (?, ?)
+    ON DUPLICATE KEY UPDATE codigo = VALUES(codigo)`,
+  codigosDosPerfis.map((codigo) => [codigo, perfisIniciais[codigo].canal]));
+  await db.query(`CREATE TABLE IF NOT EXISTS historico_atribuicoes (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    usuario_id INT UNSIGNED NOT NULL REFERENCES usuarios(id),
+    autor_id INT UNSIGNED NOT NULL REFERENCES usuarios(id),
+    autor VARCHAR(120) NOT NULL,
+    quando CHAR(24) CHARACTER SET ascii NOT NULL,
+    perfil_codigo VARCHAR(60) CHARACTER SET ascii COLLATE ascii_bin NOT NULL REFERENCES perfis(codigo),
+    mudanca ENUM('adicionado', 'retirado') NOT NULL,
+    KEY por_usuario (usuario_id, id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
 
   const conexao = await db.getConnection();
   try {
-    await conexao.beginTransaction();
-    // Uma edição do perfil legado usa a mesma linha; ela não pode intercalar com o preenchimento.
-    await conexao.query('SELECT id FROM usuarios ORDER BY id FOR UPDATE');
-    await conexao.query(`INSERT INTO usuarios_perfis (usuario_id, perfil_codigo)
-      SELECT id, perfil FROM usuarios ORDER BY id
-      ON DUPLICATE KEY UPDATE usuario_id = VALUES(usuario_id)`);
-    await conexao.commit();
-  } catch (error) {
-    await conexao.rollback();
-    throw error;
+    const [lock] = await conexao.query<{ obtido: number }[]>(
+      "SELECT GET_LOCK(CONCAT(DATABASE(), '.migracao_perfis'), 30) AS obtido",
+    );
+    if (lock?.obtido !== 1) throw new Error('Não foi possível bloquear a migração dos perfis.');
+    try {
+      const colunas = await conexao.query<{ nome: string }[]>(`SELECT COLUMN_NAME AS nome
+        FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'usuarios'
+        AND COLUMN_NAME IN ('perfil', 'perfil_legado')`);
+      if (!colunas.length) return;
+      // Bloqueia escritas da imagem antiga antes de remover a sincronização do piloto.
+      if (colunas.some(({ nome }) => nome === 'perfil')) {
+        await conexao.query('ALTER TABLE usuarios RENAME COLUMN perfil TO perfil_legado');
+      }
+      await conexao.query('DROP TRIGGER IF EXISTS atualizar_atribuicao_do_piloto');
+      await conexao.query('DROP TRIGGER IF EXISTS atribuir_perfil_do_piloto');
+      await conexao.query(`INSERT INTO usuarios_perfis (usuario_id, perfil_codigo)
+        SELECT u.id, u.perfil_legado FROM usuarios u
+        WHERE NOT EXISTS (SELECT 1 FROM usuarios_perfis up WHERE up.usuario_id = u.id)
+        ORDER BY u.id`);
+      // A ausência da coluna marca o fim da migração. Reexecutar db:init não refaz atribuições.
+      await conexao.query('ALTER TABLE usuarios DROP COLUMN perfil_legado');
+    } finally {
+      await conexao.query("DO RELEASE_LOCK(CONCAT(DATABASE(), '.migracao_perfis'))");
+    }
   } finally {
     conexao.release();
   }

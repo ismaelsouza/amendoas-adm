@@ -52,7 +52,10 @@ h3, h4 { font-size: .975rem; margin: 0; }
 .brand img { display: block; width: 9.1rem; height: auto; max-width: 100%; }
 .brand span { color: #cde1ce; font-size: .65rem; font-weight: 750; text-transform: uppercase; letter-spacing: .14em; }
 .nav { display: flex; flex-direction: column; gap: .25rem; padding: .65rem .85rem 1.2rem; }
+.nav-modulo, .nav-grupo { display: grid; gap: .25rem; }
 .nav-label { margin: .85rem .65rem .25rem; font-size: .6875rem; color: #b9d4bf; text-transform: uppercase; font-weight: 750; letter-spacing: .095em; }
+.nav-grupo { border-inline-start: 1px solid #ffffff35; margin-inline-start: .65rem; padding-inline-start: .35rem; }
+.nav-subtitulo { margin: .25rem .65rem 0; color: #cde1ce; font-size: .77rem; font-weight: 650; }
 .nav button { display: flex; gap: .7rem; align-items: center; background: transparent; color: inherit; text-align: start; padding-inline: .65rem; }
 .nav button:hover:not([aria-current]) { background: #ffffff13; filter: none; }
 .nav button[aria-current] { color: #fff; background: #215033; border-inline-start: 3px solid var(--accent); filter: none; }
@@ -226,6 +229,13 @@ tbody tr { border-top: 1px solid var(--border); }
 .painel-perfis > div { padding-inline-start: .65rem; border-inline-start: 2px solid var(--border); }
 .usuarios-busca { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, .45fr); gap: .65rem; margin-bottom: 1rem; }
 .usuarios-lista tbody :is(td, th) { vertical-align: middle; }
+.perfis-da-conta { display: flex; flex-wrap: wrap; gap: .3rem; }
+.selecao-perfis { gap: .55rem; }
+.selecao-perfis legend { font-weight: 700; font-size: .875rem; }
+.selecao-perfis p { margin: .25rem 0 0; font-size: .82rem; }
+.selecao-perfis-opcoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .45rem; }
+.selecao-perfis-opcoes label { border: 1px solid var(--border); border-radius: .5rem; padding: .55rem .65rem; }
+.historico-atribuicoes { margin-bottom: 1.5rem; }
 .usuario-nome { display: flex; align-items: center; gap: .5rem; }
 .usuario-nome > span { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; background: #e3f1e5;
   color: var(--green); border-radius: 50%; font-size: .7rem; }
@@ -246,7 +256,11 @@ tbody tr { border-top: 1px solid var(--border); }
   .simbolo-compacto { display: block; width: 2.2rem; height: 2.2rem; flex: none; border-radius: .55rem; }
   .main { padding-bottom: calc(6.25rem + env(safe-area-inset-bottom)); }
   .nav { flex-direction: row; gap: .15rem; padding: .35rem .3rem calc(.35rem + env(safe-area-inset-bottom)); }
-  .nav-label { display: none; }
+  .nav-modulo { position: relative; display: flex; flex: 1 1 auto; min-width: 0; padding-top: 1rem; }
+  .nav-modulo + .nav-modulo { flex-grow: 0; padding-inline-start: .25rem; border-inline-start: 1px solid var(--border); }
+  .nav-label { position: absolute; inset: 0 0 auto; margin: 0; text-align: center; color: var(--secondary); font-size: .62rem; }
+  .nav-grupo { display: contents; }
+  .nav-subtitulo { display: none; }
   .nav button { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: .25rem; padding: .35rem .1rem;
     text-align: center; font-size: .68rem; line-height: 1.2; }
   .nav button:hover:not([aria-current]) { background: var(--inset); }

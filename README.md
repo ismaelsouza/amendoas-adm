@@ -24,6 +24,8 @@ O Dockerfile empacota a interface e a API. Após criar o banco, execute `docker 
 
 Ao atualizar uma base que já recebe pedidos, execute `db:init` antes de iniciar a nova imagem. Use uma conta de manutenção autorizada a criar tabelas. O esquema acrescenta as tabelas de estoque, entregas, devoluções, correções, CNPJ e preços negociados sem regravar pedidos, usuários ou cadastros. A conta da aplicação em execução não precisa da permissão `CREATE`.
 
+A atualização da [ADM #58](https://github.com/ismaelsouza/amendoas-adm/issues/58) retira a coluna `usuarios.perfil` e os gatilhos do piloto após preservar as atribuições. Faça backup antes de aplicar. A conta de manutenção precisa de `ALTER` e `TRIGGER` em `usuarios` e dos privilégios de escrita da migração em `perfis` e `usuarios_perfis`. A reaplicação de `db:init` preserva as remoções feitas em Usuários. Após a atualização, use uma imagem compatível com perfis acumuláveis: a imagem da ADM #57 ainda lê as atribuições para login e operação, mas não consegue administrar as contas com o esquema novo.
+
 ### Login web com reCAPTCHA v3 · ADM #23
 
 Cadastre o domínio do painel no [console do Google](https://www.google.com/recaptcha/admin/create) e configure `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` e `RECAPTCHA_HOSTNAMES` no ambiente do ADM. Em DSV, use uma chave própria para `amendoas-adm-dsv.homologacao-app.com.br` no arquivo `/etc/amendoas/adm-dsv.env`. Informe apenas os hostnames, separados por vírgula quando houver mais de um. `RECAPTCHA_MIN_SCORE` é opcional e usa `0.5` por padrão. Guarde a chave secreta fora do Git.
@@ -149,7 +151,7 @@ Só a quantidade apta e dentro da validade é acrescida ao mesmo lote. O histór
 | Consultar entregas | Administrador, gerente, estoque e balcão |
 | Confirmar recebimento | Administrador, gerente e estoque; balcão somente em retiradas |
 | Autorizar cancelamento de saldo pendente | Administrador e gerente |
-| Autorizar correção antes da primeira saída | Administrador e gerente |
+| Confirmar pedido de campo e autorizar correção antes da primeira saída | Administrador e gerente |
 | Registrar e consultar devoluções | Administrador, gerente e estoque |
 | Gerenciar contas | Administrador |
 | Consultar e cadastrar produtos | Administrador |
@@ -157,4 +159,6 @@ Só a quantidade apta e dentro da validade é acrescida ao mesmo lote. O histór
 | Cadastrar supermercado pelo app | Vendedor |
 | Enviar e consultar as próprias vendas | Vendedor |
 
-O perfil específico de entregador e os lembretes ainda não estão disponíveis. O faturamento fica para outra miniversão.
+Em **Administrativo → Usuários**, o Administrador pode atribuir vários perfis do mesmo canal. Uma atribuição pode ser retirada com a sessão aberta; as outras continuam valendo. Sem perfis, a conta perde acesso e os seus registros são preservados. A lista de usuários dá acesso ao histórico das atribuições. Financeiro, Produção e Entregador constam no catálogo e ganham ações quando as rotinas correspondentes forem publicadas.
+
+Na API web, a sessão e os usuários retornam `perfis`. Envie o conjunto completo em `POST /usuarios` e `PATCH /usuarios/:id`. Um PATCH com `perfis: []` retira todo o acesso, exceto na própria conta do Administrador. `GET /usuarios/:id/historico-de-atribuicoes` retorna autor, horário e perfil adicionado ou retirado. Use `antesDe` para continuar a partir de `proximoAntesDe`. O login do app mantém o contrato do Vendedor.

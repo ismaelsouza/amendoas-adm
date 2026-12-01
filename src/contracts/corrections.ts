@@ -1,7 +1,6 @@
 import * as v from 'valibot';
 import { dataIso, id, itensVendaSchema, pedidoSchema, preco, quantidade, texto, unidadeSchema } from './pilot.js';
 
-export const perfisCorrecao = ['administrador', 'gerente'] as const;
 const correcaoId = v.pipe(v.string(), v.uuid(), v.toLowerCase());
 const motivo = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(240));
 export const solicitarCorrecaoSchema = v.strictObject({ correcaoId, motivo, itens: itensVendaSchema });

@@ -44,8 +44,9 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
   }
   async function entrar(perfil, canal = 'web') {
     const login = `${perfil}.${sufixo}`;
-    await db.query('INSERT INTO usuarios (nome, login, perfil, senha_hash) VALUES (?, ?, ?, ?)',
-      [`Operador fictício (${perfil})`, login, perfil, hash]);
+    const { insertId } = await db.query('INSERT INTO usuarios (nome, login, senha_hash) VALUES (?, ?, ?)',
+      [`Operador fictício (${perfil})`, login, hash]);
+    await db.query('INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (?, ?)', [insertId, perfil]);
     const sessao = await request(`/sessao/${canal}`, { body: { login, senha } });
     assert.equal(sessao.status, 200);
     return canal === 'web' ? { cookie: sessao.headers.get('set-cookie').split(';', 1)[0] } : {

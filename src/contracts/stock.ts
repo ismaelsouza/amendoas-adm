@@ -1,8 +1,6 @@
 import * as v from 'valibot';
 import { dataIso, id, quantidade, texto, unidadeSchema } from './pilot.js';
-import type { Perfil } from './pilot.js';
 
-export const perfisEstoque: readonly Perfil[] = ['administrador', 'gerente', 'estoque'];
 
 const validade = v.pipe(v.string(), v.regex(/^[1-9]\d{3}-\d{2}-\d{2}$/), v.check((value) => {
   const data = new Date(`${value}T00:00:00.000Z`);

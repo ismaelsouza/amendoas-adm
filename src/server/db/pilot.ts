@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import type { Pool } from 'mariadb';
 import * as v from 'valibot';
-import type { Perfil } from '../../contracts/pilot.js';
+import type { Perfil } from '../../contracts/acesso.js';
 import { hashPassword } from '../password.js';
 import { openDb } from './config.js';
 import { vincularApresentacoesLegadas } from './init.js';
@@ -17,11 +17,28 @@ export async function seedPilot(
   ];
   for (const pessoa of pessoas) {
     const hash = await hashPassword(senha);
-    await db.query(
-      `INSERT INTO usuarios (login, nome, perfil, senha_hash) VALUES (?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE ${resetPilotPasswords ? 'senha_hash = VALUES(senha_hash)' : 'id = id'}`,
-      [pessoa.login, pessoa.nome, pessoa.perfil, hash],
-    );
+    const conexao = await db.getConnection();
+    try {
+      await conexao.beginTransaction();
+      const [existente] = await conexao.query<{ id: number }[]>(
+        'SELECT id FROM usuarios WHERE login = ? FOR UPDATE', [pessoa.login],
+      );
+      if (!existente) {
+        const { insertId } = await conexao.query<{ insertId: bigint }>(
+          'INSERT INTO usuarios (login, nome, senha_hash) VALUES (?, ?, ?)', [pessoa.login, pessoa.nome, hash],
+        );
+        await conexao.query('INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (?, ?)',
+          [insertId, pessoa.perfil]);
+      } else if (resetPilotPasswords) {
+        await conexao.query('UPDATE usuarios SET senha_hash = ? WHERE id = ?', [hash, existente.id]);
+      }
+      await conexao.commit();
+    } catch (error) {
+      await conexao.rollback();
+      throw error;
+    } finally {
+      conexao.release();
+    }
   }
   await db.query("INSERT INTO clientes (id, nome) VALUES (1, 'Supermercado Ipê') ON DUPLICATE KEY UPDATE id = id");
   await db.query(`INSERT INTO apresentacoes (id, apresentacao, unidade, preco_padrao_centavos) VALUES

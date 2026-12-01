@@ -27,6 +27,12 @@ Ismael autorizou publicar primeiro em DSV e depois em HML, com a API compatível
 
 Em 01/12/2026, Ismael pediu nesta conversa uma tarja amarela no topo do ADM e da PWA de homologação, no mesmo formato da tarja de desenvolvimento. O texto **Ambiente de homologação (HML)** identifica o ambiente nos endereços atuais e legados. O aviso de DSV mantém a cor e o texto existentes, e produção não exibe tarja. [ADM #11](https://github.com/ismaelsouza/amendoas-adm/issues/11)
 
+## Acessos do MVP 2
+
+A [ADM #57](https://github.com/ismaelsouza/amendoas-adm/issues/57#issuecomment-7325160693) migrou as contas do piloto para atribuições de perfil e preservou as credenciais e os vínculos. A [matriz aprovada por Ismael em 01/12/2026](https://github.com/ismaelsouza/amendoas-adm/issues/45#issuecomment-7320203178) substitui o perfil único do piloto. A [ADM #58](https://github.com/ismaelsouza/amendoas-adm/issues/58) aplica o acúmulo no mesmo canal às rotinas atuais. Balcão + Estoque pode registrar a venda e confirmar a saída, sem autorizar pedidos de campo. A API verifica as atribuições vigentes e o ADM mostra os módulos permitidos. Só o Administrador altera atribuições, sempre com registro de autor, data e mudança. Quando o acesso administrativo é retirado, ainda há uma conta administrativa ativa.
+
+A próxima entrega de acessos é a [ADM #59](https://github.com/ismaelsouza/amendoas-adm/issues/59), sobre perfis personalizados. A [ADM #60](https://github.com/ismaelsouza/amendoas-adm/issues/60) cobre desativação e reativação. O acesso pelos dois canais com a mesma conta entra na [ADM #61](https://github.com/ismaelsouza/amendoas-adm/issues/61). Antes de promover a HML, verifique os privilégios da conta de migração e o backup conforme o [README](README.md).
+
 <details>
 <summary>Registro histórico de 24/11/2026</summary>
 

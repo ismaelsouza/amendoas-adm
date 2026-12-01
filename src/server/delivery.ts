@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
 import type { Entregas, Recebimento } from '../contracts/delivery.js';
-import type { Usuario } from '../contracts/pilot.js';
+import { permite } from '../contracts/acesso.js';
+import type { UsuarioComPerfis } from '../contracts/pilot.js';
 import { consultarCancelamentos } from './cancellations.js';
 import { pendenteDeDespacho } from './dispatch-balance.js';
 import { isDuplicate } from './orders.js';
@@ -148,7 +149,7 @@ export function resumoParaVendedor(entrega: Entregas) {
 }
 
 export async function registrarRecebimento(
-  db: Pool, usuario: Usuario, pedido: number, saida: number, dados: Recebimento, agora: () => Date,
+  db: Pool, usuario: UsuarioComPerfis, pedido: number, saida: number, dados: Recebimento, agora: () => Date,
 ): Promise<Resultado> {
   const { recebimentoId, conferencia } = dados;
   const itens = dados.itens.map((item) => ({
@@ -192,7 +193,8 @@ export async function registrarRecebimento(
       'SELECT modalidade FROM saidas_estoque WHERE numero = ? AND pedido_numero = ?', [saida, pedido],
     );
     if (!remessa) return { success: false, error: 'remessa' };
-    if (usuario.perfil === 'balcao' && remessa.modalidade !== 'retirada') return { success: false, error: 'perfil' };
+    const escopo = remessa.modalidade === 'retirada' ? 'retirada' : 'operacao';
+    if (!permite(usuario.perfis, 'web', 'confirmarRecebimento', escopo)) return { success: false, error: 'perfil' };
     const recuperado = await recuperar();
     if (recuperado) return recuperado;
     const [confirmado] = await c.query('SELECT numero FROM recebimentos_remessa WHERE saida_numero = ?', [saida]);
