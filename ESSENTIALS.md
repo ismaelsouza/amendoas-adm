@@ -25,6 +25,8 @@ Em 30/11/2026, após relatar que a PWA exibia **Confirmado** ao receber o númer
 
 Ismael autorizou publicar primeiro em DSV e depois em HML, com a API compatível antes da PWA em cada ambiente. O cliente validará a versão de HML.
 
+Em 01/12/2026, Ismael pediu nesta conversa uma tarja amarela no topo do ADM e da PWA de homologação, no mesmo formato da tarja de desenvolvimento. O texto **Ambiente de homologação (HML)** identifica o ambiente nos endereços atuais e legados. O aviso de DSV mantém a cor e o texto existentes, e produção não exibe tarja. [ADM #11](https://github.com/ismaelsouza/amendoas-adm/issues/11)
+
 <details>
 <summary>Registro histórico de 24/11/2026</summary>
 
