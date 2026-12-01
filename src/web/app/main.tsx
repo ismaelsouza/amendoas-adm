@@ -33,12 +33,16 @@ function Identidade({ clara = false }: { clara?: boolean }) {
 }
 
 function FaixaAmbiente({ ambiente }: { ambiente: Ambiente }) {
-  if (ambiente !== 'dsv') return null;
-  return <div className="env-banner env-banner-dsv" role="note">Ambiente de desenvolvimento (DSV) — dados de teste</div>;
+  if (ambiente === 'prd') return null;
+  const mensagem = ambiente === 'hml' ? 'Ambiente de homologação (HML)' : 'Ambiente de desenvolvimento (DSV) — dados de teste';
+  return <div className={`env-banner env-banner-${ambiente}`} role="note">{mensagem}</div>;
 }
 
 function ambientePorHost(): Ambiente {
-  return /(?:^|\.)[^.]*-dsv\./i.test(window.location.hostname) ? 'dsv' : 'prd';
+  const host = window.location.hostname;
+  if (/(?:^|\.)[^.]*-dsv\./i.test(host)) return 'dsv';
+  if (host === 'amendoas-adm-hml.homologacao-app.com.br' || host === 'amendoas-adm.homologacao-app.com.br') return 'hml';
+  return 'prd';
 }
 
 function consultarConfiguracaoLogin() {
@@ -136,7 +140,7 @@ function App() {
 
   useEffect(() => {
     const base = `${usuario ? titulos[tela] : 'Administrativo'} | Casa das Amêndoas`;
-    document.title = ambiente === 'dsv' ? `[DSV] ${base}` : base;
+    document.title = ambiente === 'prd' ? base : `[${ambiente.toUpperCase()}] ${base}`;
   }, [ambiente, tela, usuario]);
 
   async function sair() {

@@ -43,6 +43,7 @@ h3, h4 { font-size: .975rem; margin: 0; }
 .skip-link:not(:focus) { clip-path: inset(50%); }
 .env-banner { padding: .4rem 1rem; text-align: center; font-size: .75rem; font-weight: 750; letter-spacing: .025em; }
 .env-banner-dsv { background: #ffdfbf; color: #4e3118; border-bottom: 1px solid #dfb78f; }
+.env-banner-hml { background: #ffe58f; color: #48340e; border-bottom: 1px solid #d4ac48; }
 .workspace { display: grid; grid-template: "sidebar cabecalho" auto "sidebar conteudo" 1fr / var(--sidebar) minmax(0, 1fr); min-height: 100dvh; }
 .env-banner + .workspace { min-height: calc(100dvh - 2rem); }
 .sidebar { grid-area: sidebar; background: var(--forest); color: #eaf3e9; }
