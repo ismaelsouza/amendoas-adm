@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-import { perfilSchema, perfisSchema } from './acesso.js';
+import { acessoPerfilSchema, perfilSchema, perfisSchema } from './acesso.js';
 import type { Perfil } from './acesso.js';
 export const id = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(4_294_967_295));
 export const texto = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120));
@@ -13,7 +13,7 @@ export const dataIso = v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2
 
 const usuarioSchema = v.object({ id, nome: texto, login });
 export type Usuario = v.InferOutput<typeof usuarioSchema>;
-export const usuarioComPerfisSchema = v.object({ ...usuarioSchema.entries, perfis: perfisSchema });
+export const usuarioComPerfisSchema = v.object({ ...usuarioSchema.entries, perfis: perfisSchema, acessos: v.array(acessoPerfilSchema), ativo: v.boolean() });
 export type UsuarioComPerfis = v.InferOutput<typeof usuarioComPerfisSchema>;
 export const loginSchema = v.strictObject({
   login,
@@ -38,6 +38,7 @@ export const historicoDeAtribuicoesSchema = v.object({
   alteracoes: v.array(v.object({
     autorId: id, autor: texto, quando: dataIso, perfil: perfilSchema, mudanca: v.picklist(['adicionado', 'retirado']),
   })),
+  situacoes: v.array(v.object({ autorId: id, autor: texto, quando: dataIso, ativo: v.boolean(), perfis: perfisSchema })),
   proximoAntesDe: v.nullable(id),
 });
 export const unidadeSchema = v.picklist(['pacote', 'caixa', 'kg']);
@@ -61,7 +62,10 @@ export const pedidoSchema = v.object({
   })),
 });
 export type Pedido = v.InferOutput<typeof pedidoSchema>;
-const pedidoFilaSchema = v.object({ ...pedidoSchema.entries, correcaoPendente: v.boolean() });
+const pedidoFilaSchema = v.object({
+  ...pedidoSchema.entries, correcaoPendente: v.boolean(),
+  confirmacao: v.nullable(v.object({ autorId: id, autor: texto, quando: dataIso, motivo: v.nullable(texto) })),
+});
 export type PedidoFila = v.InferOutput<typeof pedidoFilaSchema>;
 export const filaSchema = v.object({ pedidos: v.array(pedidoFilaSchema), proximoAntesDe: v.nullable(id) });
 export const cadastrosSchema = v.object({

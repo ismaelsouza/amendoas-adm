@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { parse, safeParse } from 'valibot';
 import { permite } from '../../../contracts/acesso.js';
-import type { Perfil } from '../../../contracts/acesso.js';
+import type { AcessoPerfil } from '../../../contracts/acesso.js';
 import { confirmacaoRecebimentoSchema, entregasSchema, recebimentoSchema, situacaoEntrega } from '../../../contracts/delivery.js';
 import type { Entregas, Recebimento } from '../../../contracts/delivery.js';
 import { api, json } from '../../shared/api/index.js';
@@ -133,7 +133,7 @@ function ReceberRemessa({ remessa, pedido, chave, onSaved, onConflict }: {
 }
 
 export function EntregasPedido({ pedidoNumero, usuarioId, perfis }: {
-  pedidoNumero: number; usuarioId: number; perfis: readonly Perfil[];
+  pedidoNumero: number; usuarioId: number; perfis: readonly AcessoPerfil[];
 }) {
   const podeVerDevolucoes = permite(perfis, 'web', 'consultarDevolucoes');
   const podeCancelar = permite(perfis, 'web', 'cancelarPendente');
@@ -233,7 +233,8 @@ export function EntregasPedido({ pedidoNumero, usuarioId, perfis }: {
               {devolucoesAbertas === remessa.numero ? 'Fechar devoluções' : 'Devoluções'}
             </button>}
             {podeVerDevolucoes && devolucoesAbertas === remessa.numero &&
-              <DevolucoesRemessa pedido={pedidoNumero} remessa={remessa.numero} usuario={usuarioId} />}
+              <DevolucoesRemessa pedido={pedidoNumero} remessa={remessa.numero} usuario={usuarioId}
+                podeRegistrar={permite(perfis, 'web', 'registrarDevolucao')} />}
           </> : <>
             <p>Recebimento ainda não confirmado.</p>
             {podeConfirmar && <button type="button" className="secondary" aria-expanded={aberta === remessa.numero}

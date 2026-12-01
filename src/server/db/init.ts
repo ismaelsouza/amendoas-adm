@@ -248,7 +248,12 @@ export async function initDb(db: Pool): Promise<void> {
   await db.query(`ALTER TABLE pedidos
     ADD COLUMN IF NOT EXISTS aguarda_confirmacao BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS confirmado_em VARCHAR(35) NULL,
-    ADD COLUMN IF NOT EXISTS confirmado_por INT UNSIGNED NULL REFERENCES usuarios(id)`);
+    ADD COLUMN IF NOT EXISTS confirmado_por INT UNSIGNED NULL REFERENCES usuarios(id),
+    ADD COLUMN IF NOT EXISTS confirmado_nome VARCHAR(120) NULL,
+    ADD COLUMN IF NOT EXISTS motivo_confirmacao VARCHAR(120) NULL`);
+  await db.query(`ALTER TABLE correcoes_pedido
+    ADD COLUMN IF NOT EXISTS solicitante_id INT UNSIGNED NULL REFERENCES usuarios(id),
+    ADD COLUMN IF NOT EXISTS motivo_autorizacao VARCHAR(120) NULL`);
   await vincularApresentacoesLegadas(db);
   await migrarPerfisDoPiloto(db);
 }

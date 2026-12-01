@@ -16,7 +16,9 @@ function lerEnvio(chave: string): Devolucao | null {
   } catch { return null; }
 }
 
-export function DevolucoesRemessa({ pedido, remessa, usuario }: { pedido: number; remessa: number; usuario: number }) {
+export function DevolucoesRemessa({ pedido, remessa, usuario, podeRegistrar }: {
+  pedido: number; remessa: number; usuario: number; podeRegistrar: boolean;
+}) {
   const rota = `/pedidos/${pedido}/saidas/${remessa}/devolucoes`;
   const chave = `amendoas-devolucao-${usuario}-${pedido}-${remessa}`;
   const [dados, setDados] = useState<Devolucoes | null>(null);
@@ -100,7 +102,7 @@ export function DevolucoesRemessa({ pedido, remessa, usuario }: { pedido: number
     {erroConsulta && <p className="erro" role="alert">{erroConsulta}</p>}
     {confirmada !== null && <p className="confirmed" role="status">Devolução nº {confirmada} registrada.</p>}
     {erro && <p className="erro" role="alert">{erro}</p>}
-    {(pendente || (dados && dados.lotes.some((l) => Number(l.saldoDevolvivel) > 0))) && <form className="recebimento-form" onSubmit={confirmar}>
+    {podeRegistrar && (pendente || (dados && dados.lotes.some((l) => Number(l.saldoDevolvivel) > 0))) && <form className="recebimento-form" onSubmit={confirmar}>
       {pendente ? <p role="status">Recupere a confirmação antes de lançar outra devolução.</p> : <fieldset disabled={consultando || enviando}>
         <p>Confira a etiqueta dos lotes que voltaram. Apenas a quantidade apta retorna ao estoque.</p>
         <label>Origem da devolução

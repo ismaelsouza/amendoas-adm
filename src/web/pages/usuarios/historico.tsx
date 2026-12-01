@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { parse } from 'valibot';
 import type { InferOutput } from 'valibot';
-import { perfisIniciais } from '../../../contracts/acesso.js';
+import type { AcessoPerfil } from '../../../contracts/acesso.js';
 import { historicoDeAtribuicoesSchema } from '../../../contracts/pilot.js';
 import type { Usuario } from '../../../contracts/pilot.js';
 import { api } from '../../shared/api/index.js';
 
 const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 type Alteracao = InferOutput<typeof historicoDeAtribuicoesSchema>['alteracoes'][number];
+type Situacao = InferOutput<typeof historicoDeAtribuicoesSchema>['situacoes'][number];
 
-export function Historico({ usuario, aoFechar }: { usuario: Usuario; aoFechar: () => void }) {
+export function Historico({ usuario, catalogo, aoFechar }: { usuario: Usuario; catalogo: AcessoPerfil[]; aoFechar: () => void }) {
   const [alteracoes, setAlteracoes] = useState<Alteracao[]>([]);
+  const [situacoes, setSituacoes] = useState<Situacao[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
@@ -24,6 +26,7 @@ export function Historico({ usuario, aoFechar }: { usuario: Usuario; aoFechar: (
     setCarregando(false);
     if (!resultado.success) return setErro(resultado.mensagem);
     setAlteracoes((atuais) => antesDe === null ? resultado.data.alteracoes : [...atuais, ...resultado.data.alteracoes]);
+    if (antesDe === null) setSituacoes(resultado.data.situacoes);
     setCursor(resultado.data.proximoAntesDe);
   }, [usuario.id]);
 
@@ -41,13 +44,21 @@ export function Historico({ usuario, aoFechar }: { usuario: Usuario; aoFechar: (
     {carregando && <p role="status">Carregando histórico…</p>}
     {erro && <><p className="erro" role="alert">{erro}</p>
       <button type="button" className="secondary" onClick={() => void carregar(cursor)}>Tentar novamente</button></>}
-    {!carregando && !erro && alteracoes.length === 0 && <p>Nenhuma alteração de atribuição registrada.</p>}
+    {!carregando && !erro && alteracoes.length === 0 && situacoes.length === 0 && <p>Nenhuma alteração registrada.</p>}
+    {situacoes.length > 0 && <div>
+      <h3>Situação da conta</h3>
+      <ul>{situacoes.map(({ quando, autor, ativo, perfis }, indice) => <li key={indice}>
+        <time dateTime={quando}>{dataHora.format(new Date(quando))}</time> · {autor} · {ativo ? 'Conta reativada' : 'Conta desativada'}
+        {perfis.length > 0 && <> · {perfis.map((perfil) => catalogo.find(({ codigo }) => codigo === perfil)?.nome ?? perfil).join(', ')}</>}
+      </li>)}</ul>
+    </div>}
     {alteracoes.length > 0 && <div className="table-panel tabela-operacional" role="region" aria-label="Alterações de perfil" tabIndex={0}>
       <table>
         <thead><tr><th scope="col">Quando</th><th scope="col">Autor</th><th scope="col">Alteração</th><th scope="col">Perfil</th></tr></thead>
         <tbody>{alteracoes.map(({ quando, autor, perfil, mudanca }, indice) => <tr key={indice}>
           <td><time dateTime={quando}>{dataHora.format(new Date(quando))}</time></td>
-          <td>{autor}</td><td>{mudanca === 'adicionado' ? 'Adicionado' : 'Retirado'}</td><td>{perfisIniciais[perfil].nome}</td>
+          <td>{autor}</td><td>{mudanca === 'adicionado' ? 'Adicionado' : 'Retirado'}</td>
+          <td>{catalogo.find(({ codigo }) => codigo === perfil)?.nome ?? perfil}</td>
         </tr>)}</tbody>
       </table>
     </div>}

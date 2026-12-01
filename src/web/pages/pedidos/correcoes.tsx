@@ -8,7 +8,7 @@ import { dinheiro } from './valor.js';
 const estados = { pendente: 'Aguardando autorização', aprovada: 'Aprovada', impedida: 'Impedida' };
 const horario = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 
-export function CorrecoesDoPedido({ pedido, aoAprovar }: { pedido: number; aoAprovar(): void }) {
+export function CorrecoesDoPedido({ pedido, podeAprovar, aoAprovar }: { pedido: number; podeAprovar: boolean; aoAprovar(): void }) {
   const [registros, setRegistros] = useState<CorrecoesPedido['correcoes'] | null>(null);
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
@@ -47,6 +47,7 @@ export function CorrecoesDoPedido({ pedido, aoAprovar }: { pedido: number; aoApr
       <p>{r.motivo}</p>
       <p>Solicitada por {r.solicitadaPor} em {horario.format(new Date(r.solicitadaEm))}.</p>
       {r.autorizadaEm && <p>Autorizada por {r.autorizadaPor} em {horario.format(new Date(r.autorizadaEm))}.</p>}
+      {r.motivoAutorizacao && <p>{r.motivoAutorizacao}</p>}
       {r.situacao === 'impedida' && <p>O pedido mudou desde a solicitação. A proposta não altera os itens vigentes.</p>}
       <div className="table-panel"><table aria-label={`Alterações da correção ${r.numero}`}>
         <thead><tr><th>Apresentação</th><th>Antes</th><th>Proposta</th></tr></thead>
@@ -57,7 +58,7 @@ export function CorrecoesDoPedido({ pedido, aoAprovar }: { pedido: number; aoApr
           </td>)}
         </tr>)}</tbody>
       </table></div>
-      {r.situacao === 'pendente' && <button type="button" disabled={ocupado} onClick={() => void aprovar(r.numero)}>Aprovar correção</button>}
+      {podeAprovar && r.situacao === 'pendente' && <button type="button" disabled={ocupado} onClick={() => void aprovar(r.numero)}>Aprovar correção</button>}
     </article>)}
   </section>;
 }

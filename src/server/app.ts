@@ -6,7 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import type { Pool } from 'mariadb';
 import multer from 'multer';
 import * as v from 'valibot';
-import { permite } from '../contracts/acesso.js';
+import { permite, perfilSchema } from '../contracts/acesso.js';
 import type { Acao, Canal, Escopo } from '../contracts/acesso.js';
 import { cancelarSaldoSchema } from '../contracts/cancellations.js';
 import { cabecalhoUploadFoto, consultaProdutosSchema, editarProdutoSchema, limiteFotoBytes, novoProdutoSchema } from '../contracts/catalogo.js';
@@ -15,6 +15,7 @@ import { recebimentoSchema } from '../contracts/delivery.js';
 import { saidaEstoqueSchema } from '../contracts/dispatch.js';
 import { cnpjSchema, novoClienteCampoSchema } from '../contracts/field-customers.js';
 import { loginWebSchema } from '../contracts/login-web.js';
+import { criarPerfilSchema, editarPerfilSchema, situacaoContaSchema, situacaoPerfilSchema } from '../contracts/perfis.js';
 import {
   alterarUsuarioSchema, loginSchema, novoUsuarioSchema, vendaBalcaoSchema, vendaCampoSchema,
 } from '../contracts/pilot.js';
@@ -35,8 +36,10 @@ import { consultarCatalogoDoCliente, listarApresentacoesDeCampo, listarClientesD
 import { cadastrarClienteCampo, conferirClienteCampo, listarCadastrosPendentes, totalCadastrosPendentes } from './field-customers.js';
 import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-produto.js';
 import { confirmarPedidoCampo, consultarPedidoDoVendedor, isDuplicate, listarCadastros, listarPedidos, listarPedidosDoVendedor, registrarPedido } from './orders.js';
+import { consultarPerfil, historicoPerfil, listarPerfis, salvarPerfil } from './perfis.js';
 import { consultarDevolucoes, registrarDevolucao } from './returns.js';
 import type { Recaptcha } from './recaptcha.js';
+import { consultarImpactoPerfil, mudarSituacaoConta, mudarSituacaoPerfil } from './situacao-acessos.js';
 import { consultarEntrada, consultarSaldos, listarApresentacoesEstoque, registrarEntrada } from './stock.js';
 
 const cookieName = 'amendoas_sessao';
@@ -103,6 +106,7 @@ function responderCorrecao(res: Response, r: Awaited<ReturnType<typeof solicitar
     case 'itens': return erro(res, 422, 'Informe uma mudança nas quantidades ou preços vigentes. Pacotes e caixas exigem quantidades inteiras.');
     case 'cancelamento': return erro(res, 409, 'A nova quantidade seria menor que o saldo já cancelado.');
     case 'conflito': return erro(res, 409, 'Atualize o pedido e confira o histórico de correções.');
+    case 'autoria': return erro(res, 403, 'A correção precisa ser aprovada por outra pessoa com o perfil exigido.');
   }
 }
 
@@ -151,7 +155,7 @@ export function createApp(db: Pool, {
       }
       return null;
     }
-    if (acao && !permite(usuario.perfis, canal, acao, escopo)) {
+    if (acao && !permite(usuario.acessos, canal, acao, escopo)) {
       erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
       return null;
     }
@@ -183,8 +187,8 @@ export function createApp(db: Pool, {
         res.cookie(cookieName, sessao.token, { ...cookieOptions, maxAge: sessionDurationMs });
         res.json(sessao.usuario);
       } else {
-        const { perfis: _, ...usuario } = sessao.usuario;
-        res.json({ token: sessao.token, usuario: { ...usuario, perfil: 'vendedor' } });
+        const { id, nome, login } = sessao.usuario;
+        res.json({ token: sessao.token, usuario: { id, nome, login, perfil: 'vendedor' } });
       }
     });
     api.delete('/sessao/' + canal, async (req, res) => {
@@ -213,7 +217,9 @@ export function createApp(db: Pool, {
     if (!req.is('application/json')) return erro(res, 415, 'Envie JSON.');
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
-    if (!await confirmarPedidoCampo(db, numero.output, usuario.id, agora())) return erro(res, 404, 'Pedido de campo não encontrado.');
+    const resultado = await confirmarPedidoCampo(db, numero.output, usuario, agora);
+    if (resultado === 'pedido') return erro(res, 404, 'Pedido de campo não encontrado.');
+    if (resultado === 'autoria') return erro(res, 403, 'O pedido precisa ser confirmado por outra pessoa com o perfil exigido.');
     res.sendStatus(204);
   });
   api.get('/produtos', async (req, res) => {
@@ -355,7 +361,7 @@ export function createApp(db: Pool, {
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const r = await consultarCorrecoes(db, numero.output, vendedor.id);
     if (!r) return erro(res, 404, 'Pedido não encontrado.');
-    res.json({ ...r, correcoes: r.correcoes.map(({ autorizadaPor: _, solicitadaPor: __, ...correcao }) => correcao) });
+    res.json({ ...r, correcoes: r.correcoes.map(({ autorizadaPor: _, solicitadaPor: __, motivoAutorizacao: ___, ...correcao }) => correcao) });
   });
   api.post('/pedidos/campo/:numero/correcoes', async (req, res) => {
     const vendedor = await autorizar(req, res, 'app', 'solicitarCorrecao', 'proprio');
@@ -515,7 +521,12 @@ export function createApp(db: Pool, {
   });
 
   api.get('/estoque/apresentacoes', async (req, res) => {
-    if (await autorizar(req, res, 'web', 'consultarEstoque')) res.json(await listarApresentacoesEstoque(db));
+    const usuario = await autorizar(req, res, 'web');
+    if (!usuario) return;
+    if (!permite(usuario.acessos, 'web', 'consultarEstoque') && !permite(usuario.acessos, 'web', 'registrarEntrada')) {
+      return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+    }
+    res.json(await listarApresentacoesEstoque(db));
   });
   api.get('/estoque/faltas-para-despacho', async (req, res) => {
     if (await autorizar(req, res, 'web', 'consultarEstoque')) res.json(await consultarFaltasParaDespacho(db, agora()));
@@ -553,6 +564,75 @@ export function createApp(db: Pool, {
   api.get('/usuarios', async (req, res) => {
     if (await autorizar(req, res, 'web', 'gerirUsuarios')) res.json({ usuarios: await listarUsuarios(db) });
   });
+  api.get('/perfis', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'gerirUsuarios')) res.json({ perfis: await listarPerfis(db) });
+  });
+  api.get('/perfis/:codigo/historico', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'gerirUsuarios')) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
+    if (!codigo.success || !cursor.success) return erro(res, 400, 'Confira o perfil e a página.');
+    if (!await consultarPerfil(db, codigo.output)) return erro(res, 404, 'Perfil não encontrado.');
+    res.json(await historicoPerfil(db, codigo.output, cursor.output));
+  });
+  function responderPerfil(res: Response, resultado: Awaited<ReturnType<typeof salvarPerfil>>, status: number): void {
+    if (resultado.success) { res.status(status).json(resultado.data); return; }
+    switch (resultado.error) {
+      case 'permissao': return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+      case 'protegido': return erro(res, 409, 'O perfil Administrador é protegido.');
+      case 'invalido': return erro(res, 400, 'Confira as permissões disponíveis para o perfil e o canal.');
+      case 'naoEncontrado': return erro(res, 404, 'Perfil não encontrado.');
+    }
+  }
+  api.post('/perfis', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const dados = v.safeParse(criarPerfilSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira nome, canal e permissões.');
+    responderPerfil(res, await salvarPerfil(db, autor.id, { canal: dados.output.canal }, dados.output, agora), 201);
+  });
+  api.patch('/perfis/:codigo', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    const dados = v.safeParse(editarPerfilSchema, req.body);
+    if (!codigo.success || !dados.success) return erro(res, 400, 'Confira nome e permissões.');
+    responderPerfil(res, await salvarPerfil(db, autor.id, { codigo: codigo.output }, dados.output, agora), 200);
+  });
+  function responderSituacao(res: Response, resultado: Awaited<ReturnType<typeof mudarSituacaoConta>>): void {
+    switch (resultado) {
+      case 'salvo': res.json({ salvo: true }); return;
+      case 'permissao': return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+      case 'protegido': return erro(res, 409, 'O Administrador precisa manter seu acesso.');
+      case 'invalido': return erro(res, 400, 'Selecione somente os vínculos disponíveis na revisão.');
+      case 'naoEncontrado': return erro(res, 404, 'Registro não encontrado.');
+      case 'desatualizado': return erro(res, 409, 'Os vínculos ou a situação mudaram. Reabra a revisão antes de confirmar.');
+    }
+  }
+  api.get('/perfis/:codigo/situacao', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'gerirUsuarios')) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    if (!codigo.success) return erro(res, 400, 'Confira o perfil.');
+    const dados = await consultarImpactoPerfil(db, codigo.output);
+    if (!dados) return erro(res, 404, 'Perfil não encontrado.');
+    res.json(dados);
+  });
+  api.patch('/perfis/:codigo/situacao', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    const dados = v.safeParse(situacaoPerfilSchema, req.body);
+    if (!codigo.success || !dados.success) return erro(res, 400, 'Confira o perfil e as contas revisadas.');
+    responderSituacao(res, await mudarSituacaoPerfil(db, autor.id, codigo.output, dados.output, agora));
+  });
+  api.patch('/usuarios/:id/situacao', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const id = v.safeParse(validarId, req.params.id);
+    const dados = v.safeParse(situacaoContaSchema, req.body);
+    if (!id.success || !dados.success) return erro(res, 400, 'Confira a conta e os perfis revisados.');
+    responderSituacao(res, await mudarSituacaoConta(db, autor.id, id.output, dados.output, agora));
+  });
   api.get('/usuarios/:id/historico-de-atribuicoes', async (req, res) => {
     if (!await autorizar(req, res, 'web', 'gerirUsuarios')) return;
     const id = v.safeParse(validarId, req.params.id);
@@ -564,17 +644,20 @@ export function createApp(db: Pool, {
     const administrador = await autorizar(req, res, 'web', 'gerirUsuarios');
     if (!administrador) return;
     const dados = v.safeParse(novoUsuarioSchema, req.body);
-    if (!dados.success) return erro(res, 400, 'Confira nome, login, perfis do mesmo canal e senha de pelo menos 12 caracteres.');
-    const usuario = await criarUsuario(db, administrador.id, dados.output, agora);
-    if (!usuario) return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
-    res.status(201).json(usuario);
+    if (!dados.success) return erro(res, 400, 'Confira nome, login, perfis e senha de pelo menos 12 caracteres.');
+    const resultado = await criarUsuario(db, administrador.id, dados.output, agora);
+    if (!resultado.success) {
+      if (resultado.error === 'perfisInvalidos') return erro(res, 400, 'Escolha perfis existentes e disponíveis.');
+      return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+    }
+    res.status(201).json(resultado.data);
   });
   api.patch('/usuarios/:id', async (req, res) => {
     const administrador = await autorizar(req, res, 'web', 'gerirUsuarios');
     if (!administrador) return;
     const id = v.safeParse(validarId, req.params.id);
     const dados = v.safeParse(alterarUsuarioSchema, req.body);
-    if (!id.success || !dados.success) return erro(res, 400, 'Confira os dados do usuário e escolha perfis do mesmo canal.');
+    if (!id.success || !dados.success) return erro(res, 400, 'Confira os dados do usuário e os perfis de acesso.');
     const resultado = await alterarUsuario(db, administrador.id, id.output, dados.output, agora);
     if (resultado.success) {
       res.json(resultado.data);
@@ -582,6 +665,10 @@ export function createApp(db: Pool, {
       erro(res, 409, 'O administrador precisa manter o próprio perfil.');
     } else if (resultado.error === 'permissao') {
       erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+    } else if (resultado.error === 'perfisInvalidos') {
+      erro(res, 400, 'Escolha perfis existentes e disponíveis.');
+    } else if (resultado.error === 'contaInativa') {
+      erro(res, 409, 'Reative a conta antes de editar.');
     } else {
       erro(res, 404, 'Usuário não encontrado.');
     }

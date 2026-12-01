@@ -11,6 +11,10 @@ export async function migrarPerfisDoPiloto(db: Pool): Promise<void> {
     perfil_codigo VARCHAR(60) CHARACTER SET ascii COLLATE ascii_bin NOT NULL REFERENCES perfis(codigo),
     PRIMARY KEY (usuario_id, perfil_codigo)
   ) ENGINE=InnoDB`);
+  await db.query(`ALTER TABLE perfis ADD COLUMN IF NOT EXISTS nome VARCHAR(120) CHARACTER SET utf8mb4 NULL,
+    ADD COLUMN IF NOT EXISTS permissoes JSON NULL, ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE`);
+  await db.query('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE');
+  await db.query('ALTER TABLE usuarios_perfis ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE');
   await db.batch(`INSERT INTO perfis (codigo, canal) VALUES (?, ?)
     ON DUPLICATE KEY UPDATE codigo = VALUES(codigo)`,
   codigosDosPerfis.map((codigo) => [codigo, perfisIniciais[codigo].canal]));
@@ -24,6 +28,22 @@ export async function migrarPerfisDoPiloto(db: Pool): Promise<void> {
     mudanca ENUM('adicionado', 'retirado') NOT NULL,
     KEY por_usuario (usuario_id, id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await db.query(`CREATE TABLE IF NOT EXISTS historico_situacoes_conta (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    usuario_id INT UNSIGNED NOT NULL REFERENCES usuarios(id), autor_id INT UNSIGNED NOT NULL REFERENCES usuarios(id),
+    autor VARCHAR(120) NOT NULL, quando CHAR(24) CHARACTER SET ascii NOT NULL,
+    ativo BOOLEAN NOT NULL, perfis JSON NOT NULL, KEY por_usuario (usuario_id, id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await db.query(`CREATE TABLE IF NOT EXISTS historico_perfis (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    perfil_codigo VARCHAR(60) CHARACTER SET ascii COLLATE ascii_bin NOT NULL REFERENCES perfis(codigo),
+    autor_id INT UNSIGNED NOT NULL REFERENCES usuarios(id), autor VARCHAR(120) NOT NULL,
+    quando CHAR(24) CHARACTER SET ascii NOT NULL,
+    tipo VARCHAR(20) CHARACTER SET ascii NOT NULL,
+    antes JSON NULL, depois JSON NOT NULL, contas JSON NULL,
+    KEY por_perfil (perfil_codigo, id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await db.query('ALTER TABLE historico_perfis ADD COLUMN IF NOT EXISTS contas JSON NULL');
 
   const conexao = await db.getConnection();
   try {

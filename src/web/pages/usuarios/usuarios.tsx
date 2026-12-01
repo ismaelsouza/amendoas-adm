@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { parse } from 'valibot';
-import { codigosDosPerfis, perfisIniciais } from '../../../contracts/acesso.js';
-import type { Canal, Perfil } from '../../../contracts/acesso.js';
+import { nomesDasAcoes, nomesDosEscopos } from '../../../contracts/acesso.js';
+import type { AcessoPerfil, Perfil } from '../../../contracts/acesso.js';
+import { catalogoPerfisSchema } from '../../../contracts/perfis.js';
 import { usuarioComPerfisSchema, usuariosSchema } from '../../../contracts/pilot.js';
 import type { UsuarioComPerfis } from '../../../contracts/pilot.js';
 import { api, json } from '../../shared/api/index.js';
@@ -17,8 +18,10 @@ export function Usuarios({ usuarioAtual, aoEditarContaAtual }: {
   aoEditarContaAtual: (usuario: UsuarioComPerfis) => void;
 }) {
   const [lista, setLista] = useState<UsuarioComPerfis[]>([]);
+  const [catalogo, setCatalogo] = useState<AcessoPerfil[]>([]);
   const [editando, setEditando] = useState<UsuarioComPerfis | 'novo' | null>(null);
   const [historico, setHistorico] = useState<UsuarioComPerfis | null>(null);
+  const [revisao, setRevisao] = useState<UsuarioComPerfis | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [aviso, setAviso] = useState('');
   const [erro, setErro] = useState('');
@@ -28,11 +31,17 @@ export function Usuarios({ usuarioAtual, aoEditarContaAtual }: {
   const carregar = useCallback(async (signal?: AbortSignal) => {
     setCarregando(true);
     setErro('');
-    const resultado = await api('/usuarios', (value) => parse(usuariosSchema, value), signal ? { signal } : undefined);
+    const opcoes = signal ? { signal } : undefined;
+    const [resultado, perfis] = await Promise.all([
+      api('/usuarios', (value) => parse(usuariosSchema, value), opcoes),
+      api('/perfis', (value) => parse(catalogoPerfisSchema, value), opcoes),
+    ]);
     if (signal?.aborted) return;
     setCarregando(false);
     if (resultado.success) setLista(resultado.data.usuarios);
     else setErro(resultado.mensagem);
+    if (perfis.success) setCatalogo(perfis.data.perfis);
+    else setErro(perfis.mensagem);
   }, []);
 
   useEffect(() => {
@@ -51,13 +60,13 @@ export function Usuarios({ usuarioAtual, aoEditarContaAtual }: {
 
   return <>
     <CabecalhoPagina titulo="Usuários" descricao="Gerencie as contas e os perfis de acesso."
-      acoes={!editando && <button type="button" onClick={() => { setEditando('novo'); setHistorico(null); setAviso(''); }}>Novo usuário</button>} />
+      acoes={!editando && !carregando && !erro && <button type="button" onClick={() => { setEditando('novo'); setHistorico(null); setRevisao(null); setAviso(''); }}>Novo usuário</button>} />
     {aviso && <p className="status confirmed" role="status">{aviso}</p>}
     {erro && <div className="consulta-erro"><p className="erro" role="alert">{erro}</p>
       <button type="button" className="secondary" onClick={() => void carregar()}>Tentar novamente</button>
     </div>}
     {editando && <Conta key={editando === 'novo' ? 'novo' : editando.id}
-      usuario={editando === 'novo' ? null : editando} usuarioAtual={usuarioAtual}
+      usuario={editando === 'novo' ? null : editando} usuarioAtual={usuarioAtual} catalogo={catalogo}
       onCancel={() => setEditando(null)}
       onSaved={(usuario, trocouSenha) => {
         setEditando(null);
@@ -71,12 +80,15 @@ export function Usuarios({ usuarioAtual, aoEditarContaAtual }: {
         setAviso('Cadastro salvo para ' + usuario.nome + '.');
         void carregar();
       }} />}
-    {historico && <Historico key={historico.id} usuario={historico} aoFechar={() => setHistorico(null)} />}
+    {historico && <Historico key={historico.id} usuario={historico} catalogo={catalogo} aoFechar={() => setHistorico(null)} />}
+    {revisao && <SituacaoConta key={revisao.id} usuario={revisao} aoFechar={() => setRevisao(null)} aoSalvar={() => {
+      setRevisao(null); setAviso('Situação da conta atualizada.'); void carregar();
+    }} />}
     {carregando && <p className="status" role="status">Carregando usuários…</p>}
     {!carregando && !erro && <section className="usuarios-resumo" aria-label="Resumo dos usuários">
       <div className="resumo-cartao"><Icone nome="usuarios" /><strong>Usuários cadastrados</strong><b>{lista.length}</b></div>
-      <dl className="painel-perfis panel">{Object.entries(perfisIniciais).map(([chave, { nome }]) =>
-        <div key={chave}><dt>{nome}</dt><dd>{contagem.get(chave) ?? 0}</dd></div>)}</dl>
+      <dl className="painel-perfis panel">{catalogo.map(({ codigo, nome }) =>
+        <div key={codigo}><dt>{nome}</dt><dd>{contagem.get(codigo) ?? 0}</dd></div>)}</dl>
     </section>}
     {!carregando && !erro && lista.length === 0 &&
       <EstadoVazio titulo="Nenhum usuário cadastrado." descricao="Crie uma conta e escolha os perfis de acesso do usuário." />}
@@ -86,7 +98,7 @@ export function Usuarios({ usuarioAtual, aoEditarContaAtual }: {
           onChange={(evento) => setBusca(evento.target.value)} /></label>
         <label>Perfil de acesso<select value={perfil} onChange={(evento) => setPerfil(evento.target.value)}>
           <option value="">Todos os perfis</option>
-          {Object.entries(perfisIniciais).map(([chave, { nome }]) => <option value={chave} key={chave}>{nome}</option>)}
+          {catalogo.map(({ codigo, nome }) => <option value={codigo} key={codigo}>{nome}</option>)}
         </select></label>
       </div>
       {encontrados.length ? <div className="table-panel tabela-operacional" role="region" aria-label="Lista de usuários" tabIndex={0}>
@@ -94,16 +106,22 @@ export function Usuarios({ usuarioAtual, aoEditarContaAtual }: {
         <thead><tr><th scope="col">Nome</th><th scope="col">Login</th><th scope="col">Perfis</th><th scope="col">Ações</th></tr></thead>
         <tbody>{encontrados.map((usuario) => <tr key={usuario.id}>
           <th scope="row"><div className="usuario-nome">
-            <span aria-hidden="true">{usuario.nome.trim().slice(0, 2).toLocaleUpperCase('pt-BR')}</span>{usuario.nome}
+            <span aria-hidden="true">{usuario.nome.trim().slice(0, 2).toLocaleUpperCase('pt-BR')}</span>
+            {usuario.nome}{!usuario.ativo && <small>Conta inativa</small>}
           </div></th>
           <td>{usuario.login}</td>
-          <td><div className="perfis-da-conta">{usuario.perfis.length === 0 ? 'Sem acesso' : usuario.perfis.map((perfil) =>
-            <span key={perfil} className="etiqueta" data-perfil={perfil}>{perfisIniciais[perfil].nome}</span>)}</div></td>
+          <td><div className="perfis-da-conta">{usuario.acessos.length === 0 ? 'Sem acesso' : usuario.acessos.map(({ codigo, nome, ativo }) =>
+            <span key={codigo} className="etiqueta" data-perfil={codigo}>{nome}{ativo ? '' : ' · Inativo'}</span>)}</div></td>
           <td><div className="actions">
-            <button className="link" type="button" aria-label={'Editar ' + usuario.nome}
-              onClick={() => { setEditando(usuario); setHistorico(null); setAviso(''); }}>Editar</button>
+            {usuario.ativo && <button className="link" type="button" aria-label={'Editar ' + usuario.nome}
+              onClick={() => { setEditando(usuario); setHistorico(null); setRevisao(null); setAviso(''); }}>Editar</button>}
             <button className="link" type="button" aria-label={'Histórico de ' + usuario.nome}
-              onClick={() => { setHistorico(usuario); setEditando(null); setAviso(''); }}>Histórico</button>
+              onClick={() => { setHistorico(usuario); setEditando(null); setRevisao(null); setAviso(''); }}>Histórico</button>
+            {usuario.id !== usuarioAtual.id && <button className="link" type="button"
+              aria-label={`${usuario.ativo ? 'Desativar' : 'Reativar'} ${usuario.nome}`}
+              onClick={() => { setRevisao(usuario); setEditando(null); setHistorico(null); setAviso(''); }}>
+              {usuario.ativo ? 'Desativar' : 'Reativar'}
+            </button>}
           </div></td>
         </tr>)}</tbody>
       </table>
@@ -112,19 +130,16 @@ export function Usuarios({ usuarioAtual, aoEditarContaAtual }: {
   </>;
 }
 
-function Conta({ usuario, usuarioAtual, onSaved, onCancel }: {
+function Conta({ usuario, usuarioAtual, catalogo, onSaved, onCancel }: {
   usuario: UsuarioComPerfis | null;
   usuarioAtual: UsuarioComPerfis;
+  catalogo: AcessoPerfil[];
   onSaved: (usuario: UsuarioComPerfis, trocouSenha: boolean) => void;
   onCancel: () => void;
 }) {
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [perfis, setPerfis] = useState<Perfil[]>(usuario?.perfis ?? ['vendedor']);
-  const [canal, setCanal] = useState<Canal>(() => {
-    const [perfil] = perfis;
-    return perfil ? perfisIniciais[perfil].canal : 'web';
-  });
   const proprioPerfil = usuario?.id === usuarioAtual.id;
 
   async function salvar(event: FormEvent<HTMLFormElement>) {
@@ -150,30 +165,31 @@ function Conta({ usuario, usuarioAtual, onSaved, onCancel }: {
     <label>Nome<input name="nome" defaultValue={usuario?.nome} required maxLength={120} /></label>
     <label>Login<input name="login" autoComplete="off" defaultValue={usuario?.login}
       required minLength={3} maxLength={60} pattern="[a-zA-Z0-9._\-]{3,60}" /></label>
-    <label>Canal de acesso<select value={canal} disabled={proprioPerfil || salvando} onChange={({ target }) => {
-      setCanal(target.value === 'app' ? 'app' : 'web');
-      setPerfis([]);
-    }}>
-      <option value="web">ADM web</option>
-      <option value="app">App</option>
-    </select></label>
-    <fieldset className="selecao-perfis" disabled={salvando} aria-describedby="ajuda-perfis">
-      <legend>Perfis de acesso</legend>
-      <p id="ajuda-perfis">Selecione os perfis do mesmo canal. Financeiro, Produção e Entregador ganham acesso à medida que suas rotinas são publicadas.</p>
+    <p id="ajuda-perfis">Selecione os perfis para cada canal. A conta usa o mesmo login e uma sessão separada em cada um.</p>
+    {(['web', 'app'] as const).map((canal) => <fieldset key={canal} className="selecao-perfis" disabled={salvando} aria-describedby="ajuda-perfis">
+      <legend>Perfis do {canal === 'web' ? 'ADM web' : 'App'}</legend>
       <div className="selecao-perfis-opcoes">
-        {codigosDosPerfis.filter((perfil) => perfisIniciais[perfil].canal === canal).map((perfil) =>
-          <label className="checkbox" key={perfil}><input type="checkbox" checked={perfis.includes(perfil)}
-            disabled={proprioPerfil && perfil === 'administrador'}
+        {catalogo.filter((perfil) => perfil.canal === canal && (perfil.ativo || usuario?.perfis.includes(perfil.codigo)))
+          .map(({ codigo, nome, ativo }) =>
+          <label className="checkbox" key={codigo}><input type="checkbox" checked={perfis.includes(codigo)}
+            disabled={(proprioPerfil && codigo === 'administrador') || (!ativo && !perfis.includes(codigo))}
             onChange={({ target }) => {
               const selecionado = target.checked;
-              setPerfis((atuais) => selecionado ? [...atuais, perfil] : atuais.filter((atual) => atual !== perfil));
+              setPerfis((atuais) => selecionado ? [...atuais, codigo] : atuais.filter((atual) => atual !== codigo));
             }} />
-            {perfisIniciais[perfil].nome}</label>)}
+            {nome}{ativo ? '' : ' · Inativo'}</label>)}
       </div>
-      {proprioPerfil && <p>Você precisa manter o perfil Administrador na sua conta.</p>}
-      {perfis.length === 0 && <p className="status">{usuario
-        ? 'Ao salvar sem perfis, esta conta ficará sem acesso.' : 'Selecione pelo menos um perfil para criar a conta.'}</p>}
-    </fieldset>
+    </fieldset>)}
+    {perfis.length > 0 && <details><summary>Permissões por perfil selecionado</summary>
+        {catalogo.filter(({ codigo }) => perfis.includes(codigo)).map(({ codigo, nome, permissoes }) => <div key={codigo}>
+          <strong>{nome}</strong>
+          {permissoes.length > 0 ? <ul>{permissoes.map(({ acao, escopo }) =>
+            <li key={acao}>{nomesDasAcoes[acao]} · {nomesDosEscopos[escopo]}</li>)}</ul> : <p>Sem ações disponíveis.</p>}
+        </div>)}
+    </details>}
+    {proprioPerfil && <p>Você precisa manter o perfil Administrador na sua conta.</p>}
+    {perfis.length === 0 && <p className="status">{usuario
+      ? 'Ao salvar sem perfis, esta conta ficará sem acesso.' : 'Selecione pelo menos um perfil para criar a conta.'}</p>}
     <label>{usuario ? 'Nova senha (opcional)' : 'Senha'}
       <input name="senha" type="password" autoComplete="new-password" required={!usuario} minLength={12} maxLength={128} />
     </label>
@@ -183,4 +199,44 @@ function Conta({ usuario, usuarioAtual, onSaved, onCancel }: {
       <button type="button" className="secondary" disabled={salvando} onClick={onCancel}>Cancelar</button>
     </div>
   </form>;
+}
+
+function SituacaoConta({ usuario, aoFechar, aoSalvar }: { usuario: UsuarioComPerfis; aoFechar(): void; aoSalvar(): void }) {
+  const [perfis, setPerfis] = useState<string[]>([]);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState('');
+  const acao = usuario.ativo ? 'Desativar' : 'Reativar';
+  async function confirmar() {
+    setOcupado(true);
+    setErro('');
+    const r = await api(`/usuarios/${usuario.id}/situacao`, () => null,
+      json('PATCH', usuario.ativo ? { ativo: false } : { ativo: true, perfis }));
+    setOcupado(false);
+    if (r.success) aoSalvar();
+    else setErro(r.mensagem);
+  }
+
+  return <section className="panel form-panel" aria-label="Revisão da situação da conta">
+    <h2>{acao} {usuario.nome}</h2>
+    <p>{usuario.ativo ? 'A conta perderá acesso aos dois canais. Os vínculos e o histórico serão preservados.'
+      : 'Revise quais dos perfis anteriores ficarão disponíveis nesta conta.'}</p>
+    <fieldset disabled={ocupado}><legend>Perfis da conta</legend>
+      {usuario.acessos.length === 0 && <p>Nenhum perfil vinculado.</p>}
+      {usuario.acessos.map(({ codigo, nome, ativo, canal, permissoes }) => <div key={codigo}>
+        {usuario.ativo ? <p>{nome}{ativo ? '' : ' · Inativo'}</p> : <label className="checkbox">
+          <input type="checkbox" checked={perfis.includes(codigo)} disabled={!ativo} onChange={({ target }) => {
+            const escolhido = target.checked;
+            setPerfis((atuais) => escolhido ? [...atuais, codigo] : atuais.filter((valor) => valor !== codigo));
+          }} />{nome} · {canal === 'web' ? 'ADM web' : 'App'}{ativo ? '' : ' · Perfil inativo'}
+        </label>}
+        {!usuario.ativo && ativo && permissoes.length > 0 && <details><summary>Permissões de {nome}</summary>
+          <ul>{permissoes.map(({ acao, escopo }) => <li key={acao}>{nomesDasAcoes[acao]} · {nomesDosEscopos[escopo]}</li>)}</ul>
+        </details>}
+      </div>)}
+    </fieldset>
+    {!usuario.ativo && perfis.length === 0 && <p className="status">Sem perfis selecionados, a conta continuará sem acesso.</p>}
+    {erro && <p className="erro" role="alert">{erro}</p>}
+    <div className="actions"><button type="button" disabled={ocupado} onClick={() => void confirmar()}>{acao} conta</button>
+      <button type="button" className="secondary" disabled={ocupado} onClick={aoFechar}>Cancelar</button></div>
+  </section>;
 }

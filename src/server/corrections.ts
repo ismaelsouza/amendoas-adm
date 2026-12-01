@@ -2,13 +2,15 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
 import type { CorrecoesPedido, SolicitarCorrecao } from '../contracts/corrections.js';
 import type { Usuario } from '../contracts/pilot.js';
+import { decidirAprovacao } from './autoria.js';
 import { lerItensParaDespacho } from './dispatch-balance.js';
+import { bloquearGestaoDeAcessos, transacao } from './perfis.js';
 import { formatar, milesimos } from './quantities.js';
 
 type Registro = CorrecoesPedido['correcoes'][number];
 type Item = CorrecoesPedido['itens'][number];
 type Resultado = { success: true; numero: number; criado?: boolean }
-  | { success: false; error: 'pedido' | 'correcao' | 'bloqueio' | 'pendente' | 'itens' | 'cancelamento' | 'conflito' };
+  | { success: false; error: 'pedido' | 'correcao' | 'bloqueio' | 'pendente' | 'itens' | 'cancelamento' | 'conflito' | 'autoria' };
 
 // Válido em consultas com correcoes_pedido como c. O saldo já cancelado só aumenta.
 const propostaIncompativel = `EXISTS (
@@ -21,19 +23,6 @@ const propostaIncompativel = `EXISTS (
   HAVING SUM(linha.quantidade) > proposta.quantidade_proposta
 )`;
 export const condicaoCorrecaoPendente = `c.autorizada_em IS NULL AND NOT ${propostaIncompativel}`;
-
-async function transacao<T>(db: Pool, operar: (c: PoolConnection) => Promise<T>): Promise<T> {
-  const c = await db.getConnection();
-  try {
-    await c.beginTransaction();
-    const r = await operar(c);
-    await c.commit();
-    return r;
-  } catch (error) {
-    await c.rollback();
-    throw error;
-  } finally { c.release(); }
-}
 
 async function pedidoCampo(c: PoolConnection, pedido: number, vendedorId: number | undefined, bloquear: boolean) {
   const [linha] = await c.query<{ numero: number }[]>(
@@ -101,8 +90,8 @@ export async function solicitarCorrecao(
     }
     if (!mudancas.length) return { success: false, error: 'itens' };
     const { insertId } = await c.query<{ insertId: bigint }>(
-      `INSERT INTO correcoes_pedido (pedido_numero, correcao_id, conteudo_hash, motivo, solicitada_em, solicitada_por)
-       VALUES (?, ?, ?, ?, ?, ?)`, [pedido, correcaoId, hash, motivo, agora().toISOString(), usuario.nome],
+      `INSERT INTO correcoes_pedido (pedido_numero, correcao_id, conteudo_hash, motivo, solicitada_em, solicitada_por, solicitante_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`, [pedido, correcaoId, hash, motivo, agora().toISOString(), usuario.nome, usuario.id],
     );
     const numero = Number(insertId);
     for (const { anterior, proposta } of mudancas) {
@@ -121,12 +110,17 @@ export async function aprovarCorrecao(
   db: Pool, usuario: Usuario, pedido: number, numero: number, agora: () => Date,
 ): Promise<Resultado> {
   return movimento(db, async (c) => {
+    await bloquearGestaoDeAcessos(c);
     if (!await pedidoCampo(c, pedido, undefined, true)) return { success: false, error: 'pedido' };
-    const [registro] = await c.query<{ autorizadaEm: string | null }[]>(
-      'SELECT autorizada_em AS autorizadaEm FROM correcoes_pedido WHERE pedido_numero = ? AND numero = ?', [pedido, numero],
+    // Antes de existir solicitante_id, só o titular do pedido podia solicitar a correção.
+    const [registro] = await c.query<{ autorizadaEm: string | null; solicitanteId: number }[]>(
+      `SELECT c.autorizada_em AS autorizadaEm, COALESCE(c.solicitante_id, p.usuario_id) AS solicitanteId
+       FROM correcoes_pedido c JOIN pedidos p ON p.numero = c.pedido_numero WHERE c.pedido_numero = ? AND c.numero = ?`, [pedido, numero],
     );
     if (!registro) return { success: false, error: 'correcao' };
     if (registro.autorizadaEm) return { success: true, numero };
+    const decisao = await decidirAprovacao(c, registro.solicitanteId, usuario.id);
+    if (!decisao.permitida) return { success: false, error: 'autoria' };
     if (await temSaida(c, pedido)) return { success: false, error: 'bloqueio' };
     const itens = await c.query<SolicitarCorrecao['itens']>(
       `SELECT apresentacao_id AS apresentacaoId, quantidade_proposta AS quantidade, preco_proposto AS precoUnitarioCentavos
@@ -143,8 +137,8 @@ export async function aprovarCorrecao(
       );
     }
     await c.query(
-      'UPDATE correcoes_pedido SET autorizada_em = ?, autorizada_por = ?, autorizador_id = ? WHERE numero = ?',
-      [agora().toISOString(), usuario.nome, usuario.id, numero],
+      'UPDATE correcoes_pedido SET autorizada_em = ?, autorizada_por = ?, autorizador_id = ?, motivo_autorizacao = ? WHERE numero = ?',
+      [agora().toISOString(), usuario.nome, usuario.id, decisao.motivo, numero],
     );
     return { success: true, numero };
   });
@@ -162,6 +156,7 @@ export async function consultarCorrecoes(db: Pool, pedido: number, vendedorId?: 
     })[]>(
       `SELECT c.numero, c.motivo, c.solicitada_em AS solicitadaEm, c.solicitada_por AS solicitadaPor,
          c.autorizada_em AS autorizadaEm, c.autorizada_por AS autorizadaPor, ${propostaIncompativel} AS propostaIncompativel,
+         c.motivo_autorizacao AS motivoAutorizacao,
          i.apresentacao_id AS apresentacaoId, i.quantidade_anterior AS quantidadeAnterior,
          i.quantidade_proposta AS quantidadeProposta, i.preco_anterior AS precoAnterior, i.preco_proposto AS precoProposto
        FROM correcoes_pedido c JOIN itens_correcao_pedido i ON i.correcao_numero = c.numero
