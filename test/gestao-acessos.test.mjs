@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { createPool } from 'mariadb';
 import { createApp } from '../dist/server/app.js';
@@ -206,4 +208,28 @@ test('a mesma conta entra nos dois canais e a autoria usa os administradores ati
   await api('/pedidos', gerenteWeb);
   await atribuir(admin.conta, ['administrador']);
   await mudar(segundo.id, { ativo: false });
+});
+
+test('a imagem do ADM inicia e responde ao verificador de saúde após a migração', { timeout: 10_000 }, async (t) => {
+  await ambiente(t);
+  const reserva = createServer().listen(0, '127.0.0.1');
+  await once(reserva, 'listening');
+  const { port } = reserva.address();
+  await new Promise((resolve) => reserva.close(resolve));
+  const processo = spawn(process.execPath, ['dist/server/main.js'], {
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), APP_ENV: 'dsv', DATABASE_URL: process.env.TEST_DATABASE_URL },
+  });
+  const terminou = once(processo, 'exit');
+  t.after(async () => { processo.kill(); await terminou; });
+  let erros = '';
+  processo.stderr.on('data', (saida) => { erros += saida.toString(); });
+  const iniciou = new Promise((resolve) => {
+    processo.stdout.on('data', (saida) => {
+      if (saida.toString().includes('Administrativo disponível')) resolve(true);
+    });
+  });
+  assert.equal(await Promise.race([iniciou, terminou.then(() => false)]), true, erros);
+  const resposta = await fetch(`http://127.0.0.1:${port}/api/v1/saude`);
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(await resposta.json(), { status: 'ok', ambiente: 'dsv' });
 });
