@@ -19,6 +19,11 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   assert.equal(banco?.nome, 'amendoas_test', 'A conexão deve selecionar o banco de testes.');
   const password = randomBytes(24).toString('base64url');
   await initDb(db);
+  // DSV mantém a collation da tabela de sessões do piloto, anterior à tabela de perfis.
+  await db.query(`ALTER TABLE sessoes MODIFY canal ENUM('app', 'web')
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL`);
+  await db.query(`ALTER TABLE perfis MODIFY canal ENUM('app', 'web')
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci NOT NULL`);
   await seedPilot(db, password, { resetPilotPasswords: true });
 
   async function start() {
