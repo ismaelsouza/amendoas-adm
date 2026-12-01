@@ -54,7 +54,7 @@ test('perfis do mesmo canal acumulam ações e uma sessão aberta passa a respei
     request(`/usuarios/${id}`, { ...acesso, method: 'PATCH', body: { nome, login, perfis } });
   const historico = (acesso, id) => request(`/usuarios/${id}/historico-de-atribuicoes`, acesso);
 
-  assert.equal((await request('/usuarios', { ...admin, body: novaConta(['balcao', 'vendedor']) })).status, 400);
+  assert.equal((await request('/usuarios', { ...admin, body: novaConta(['balcao', 'inexistente']) })).status, 400);
   assert.equal((await request('/usuarios', { ...admin, body: novaConta(['estoque', 'estoque']) })).status, 400);
   const combinada = await cadastrar(['balcao', 'estoque']);
   const operador = await entrar(combinada.login);

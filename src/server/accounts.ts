@@ -1,16 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
 import type { InferOutput } from 'valibot';
-import { perfisIniciais } from '../contracts/acesso.js';
-import type { Canal, Perfil } from '../contracts/acesso.js';
+import { parse } from 'valibot';
+import { perfisSchema } from '../contracts/acesso.js';
+import type { AcessoPerfil, Canal, Perfil } from '../contracts/acesso.js';
 import type { Usuario, UsuarioComPerfis, alterarUsuarioSchema, historicoDeAtribuicoesSchema } from '../contracts/pilot.js';
 import { checkPassword, hashPassword } from './password.js';
+import { acessaCanal, acessoDaLinha, autorDaAlteracao, colunasPerfil, consultarAtribuicoes, invalidarSessoesSemAcesso } from './perfis.js';
+import type { LinhaPerfil } from './perfis.js';
 
 type Conta = InferOutput<typeof alterarUsuarioSchema>;
-type LinhaUsuario = Usuario & { perfil: Perfil | null };
+type LinhaUsuario = Usuario & { contaAtiva: number }
+  & (LinhaPerfil | { codigo: null; nomePerfil: null; canal: null; permissoes: null; perfilAtivo: null });
 type Historico = InferOutput<typeof historicoDeAtribuicoesSchema>;
-const colunasUsuario = 'u.id, u.nome, u.login';
-const atribuicoes = `JOIN usuarios_perfis up ON up.usuario_id = u.id
+const colunasUsuario = 'u.id, u.nome, u.login, u.ativo AS contaAtiva';
+const atribuicoes = `JOIN usuarios_perfis up ON up.usuario_id = u.id AND up.ativo
   JOIN perfis p ON p.codigo = up.perfil_codigo`;
 export const sessionDurationMs = 24 * 60 * 60 * 1000;
 
@@ -20,10 +24,14 @@ function digest(token: string): Buffer {
 
 function agruparUsuarios(linhas: LinhaUsuario[]): UsuarioComPerfis[] {
   const usuarios = new Map<number, UsuarioComPerfis>();
-  for (const { perfil, ...conta } of linhas) {
-    const usuario = usuarios.get(conta.id) ?? { ...conta, perfis: [] };
-    if (perfil !== null) usuario.perfis.push(perfil);
-    usuarios.set(conta.id, usuario);
+  for (const linha of linhas) {
+    const { id, nome, login, codigo, contaAtiva } = linha;
+    const usuario = usuarios.get(id) ?? { id, nome, login, ativo: Boolean(contaAtiva), perfis: [], acessos: [] };
+    if (codigo !== null) {
+      usuario.perfis.push(codigo);
+      usuario.acessos.push(acessoDaLinha(linha));
+    }
+    usuarios.set(id, usuario);
   }
   return Array.from(usuarios.values());
 }
@@ -45,18 +53,18 @@ export async function criarSessao(db: Pool, canal: Canal, login: string, senha: 
     await conexao.beginTransaction();
     // A edição da conta usa a mesma linha. Não abra uma sessão com credenciais ou acesso revogados.
     const [conta] = await conexao.query<Usuario[]>(
-      `SELECT id, nome, login FROM usuarios WHERE id = ? AND login = ? AND BINARY senha_hash = ? FOR UPDATE`,
+      `SELECT id, nome, login FROM usuarios WHERE id = ? AND ativo AND login = ? AND BINARY senha_hash = ? FOR UPDATE`,
       [credencial.id, login, credencial.hash],
     );
-    const perfis = conta ? await consultarAtribuicoes(conexao, conta.id, canal) : [];
-    if (!conta || !perfis.length || (canal === 'app' && !perfis.includes('vendedor'))) {
+    const acessos = conta ? (await consultarAtribuicoes(conexao, conta.id, canal)).filter(({ ativo }) => ativo) : [];
+    if (!conta || !acessaCanal(acessos, canal)) {
       await conexao.rollback();
       return null;
     }
     await conexao.query('INSERT INTO sessoes (token_hash, usuario_id, canal, expira_em) VALUES (?, ?, ?, ?)',
       [digest(token), conta.id, canal, agora + sessionDurationMs]);
     await conexao.commit();
-    return { usuario: { ...conta, perfis }, token };
+    return { usuario: { ...conta, ativo: true, perfis: acessos.map(({ codigo }) => codigo), acessos }, token };
   } catch (error) {
     await conexao.rollback();
     throw error;
@@ -67,12 +75,13 @@ export async function criarSessao(db: Pool, canal: Canal, login: string, senha: 
 
 export async function consultarSessao(db: Pool, canal: Canal, token: string): Promise<UsuarioComPerfis | null> {
   const linhas = await db.query<LinhaUsuario[]>(
-    `SELECT ${colunasUsuario}, p.codigo AS perfil FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
-     ${atribuicoes} WHERE s.token_hash = ? AND s.canal = ? AND p.canal = ? AND s.expira_em > ?
+    `SELECT ${colunasUsuario}, ${colunasPerfil} FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
+     ${atribuicoes} WHERE s.token_hash = ? AND s.canal = ? AND p.canal = ? AND s.expira_em > ? AND u.ativo AND p.ativo
      ORDER BY p.codigo`,
     [digest(token), canal, canal, Date.now()],
   );
-  return agruparUsuarios(linhas)[0] ?? null;
+  const usuario = agruparUsuarios(linhas)[0];
+  return usuario && acessaCanal(usuario.acessos, canal) ? usuario : null;
 }
 
 export async function encerrarSessao(db: Pool, canal: Canal, token: string): Promise<void> {
@@ -80,8 +89,8 @@ export async function encerrarSessao(db: Pool, canal: Canal, token: string): Pro
 }
 
 export async function listarUsuarios(db: Pool): Promise<UsuarioComPerfis[]> {
-  return agruparUsuarios(await db.query<LinhaUsuario[]>(`SELECT ${colunasUsuario}, up.perfil_codigo AS perfil
-    FROM usuarios u LEFT JOIN usuarios_perfis up ON up.usuario_id = u.id
+  return agruparUsuarios(await db.query<LinhaUsuario[]>(`SELECT ${colunasUsuario}, ${colunasPerfil}
+    FROM usuarios u LEFT JOIN usuarios_perfis up ON up.usuario_id = u.id AND up.ativo LEFT JOIN perfis p ON p.codigo = up.perfil_codigo
     ORDER BY u.nome, u.id, up.perfil_codigo`));
 }
 
@@ -92,42 +101,40 @@ export async function consultarHistoricoDeAtribuicoes(db: Pool, id: number, ante
      FROM historico_atribuicoes WHERE usuario_id = ? ${antesDe === undefined ? '' : 'AND id < ?'}
      ORDER BY id DESC LIMIT ${limite + 1}`, antesDe === undefined ? [id] : [id, antesDe],
   );
+  const situacoes = antesDe === undefined ? await db.query<(Omit<Historico['situacoes'][number], 'perfis' | 'ativo'> & { perfis: string; ativo: number })[]>(
+    `SELECT autor_id AS autorId, autor, quando, ativo, CAST(perfis AS CHAR) AS perfis FROM historico_situacoes_conta
+     WHERE usuario_id = ? ORDER BY id DESC`, [id],
+  ) : [];
   return {
     alteracoes: registros.slice(0, limite).map(({ id: _, ...alteracao }) => alteracao),
+    situacoes: situacoes.map(({ perfis, ativo, ...situacao }) => ({
+      ...situacao, ativo: Boolean(ativo), perfis: parse(perfisSchema, JSON.parse(perfis)),
+    })),
     proximoAntesDe: registros.length > limite ? registros[limite - 1]?.id ?? null : null,
   };
 }
 
-async function consultarAtribuicoes(conexao: PoolConnection, id: number, canal?: Canal): Promise<Perfil[]> {
-  const rows = await conexao.query<{ codigo: Perfil }[]>(
-    `SELECT p.codigo FROM usuarios u ${atribuicoes} WHERE u.id = ?
-     ${canal === undefined ? '' : 'AND p.canal = ?'} ORDER BY p.codigo`,
-    canal === undefined ? [id] : [id, canal],
-  );
-  return rows.map(({ codigo }) => codigo);
+async function validarPerfis(conexao: PoolConnection, codigos: Perfil[], atuais: Perfil[] = []): Promise<AcessoPerfil[] | null> {
+  if (!codigos.length) return [];
+  const marcadores = codigos.map(() => '?').join(', ');
+  const linhas = await conexao.query<LinhaPerfil[]>(`SELECT ${colunasPerfil} FROM perfis p
+    WHERE p.codigo IN (${marcadores}) ORDER BY p.codigo`, codigos);
+  if (linhas.length !== codigos.length || linhas.some(({ codigo, perfilAtivo }) => !perfilAtivo && !atuais.includes(codigo))) return null;
+  return linhas.map(acessoDaLinha);
 }
 
-async function autorDaAlteracao(conexao: PoolConnection, id: number): Promise<Usuario | undefined> {
-  // Serializa a gestão de acessos. Quem foi revogado enquanto aguardava o bloqueio já não pode editar.
-  await conexao.query("SELECT codigo FROM perfis WHERE codigo = 'administrador' FOR UPDATE");
-  const [autor] = await conexao.query<Usuario[]>(
-    `SELECT ${colunasUsuario} FROM usuarios u ${atribuicoes}
-     WHERE u.id = ? AND p.codigo = 'administrador' AND p.canal = 'web'`, [id],
-  );
-  return autor;
-}
-
-async function gravarAtribuicoes(
+export async function gravarAtribuicoes(
   conexao: PoolConnection, id: number, atuais: Perfil[], novos: Perfil[], autor: Usuario, agora: Date,
 ): Promise<void> {
   const removidos = atuais.filter((perfil) => !novos.includes(perfil));
   const adicionados = novos.filter((perfil) => !atuais.includes(perfil));
   if (removidos.length) {
-    await conexao.batch('DELETE FROM usuarios_perfis WHERE usuario_id = ? AND perfil_codigo = ?',
+    await conexao.batch('UPDATE usuarios_perfis SET ativo = FALSE WHERE usuario_id = ? AND perfil_codigo = ?',
       removidos.map((perfil) => [id, perfil]));
   }
   if (adicionados.length) {
-    await conexao.batch('INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (?, ?)',
+    await conexao.batch(`INSERT INTO usuarios_perfis (usuario_id, perfil_codigo, ativo) VALUES (?, ?, TRUE)
+      ON DUPLICATE KEY UPDATE ativo = TRUE`,
       adicionados.map((perfil) => [id, perfil]));
   }
   const mudancas = [
@@ -141,9 +148,12 @@ async function gravarAtribuicoes(
   }
 }
 
+type Alteracao = { success: true; data: UsuarioComPerfis }
+  | { success: false; error: 'permissao' | 'perfilProprio' | 'naoEncontrado' | 'perfisInvalidos' | 'contaInativa' };
+
 export async function criarUsuario(
   db: Pool, administradorId: number, conta: Conta & { senha: string }, agora: () => Date,
-): Promise<UsuarioComPerfis | null> {
+): Promise<Alteracao> {
   const { senha, ...usuario } = conta;
   const hash = await hashPassword(senha);
   const conexao = await db.getConnection();
@@ -152,7 +162,12 @@ export async function criarUsuario(
     const autor = await autorDaAlteracao(conexao, administradorId);
     if (!autor) {
       await conexao.rollback();
-      return null;
+      return { success: false, error: 'permissao' };
+    }
+    const acessos = await validarPerfis(conexao, usuario.perfis);
+    if (!acessos) {
+      await conexao.rollback();
+      return { success: false, error: 'perfisInvalidos' };
     }
     const { insertId } = await conexao.query<{ insertId: bigint }>(
       'INSERT INTO usuarios (nome, login, senha_hash) VALUES (?, ?, ?)', [usuario.nome, usuario.login, hash],
@@ -160,7 +175,7 @@ export async function criarUsuario(
     const id = Number(insertId);
     await gravarAtribuicoes(conexao, id, [], usuario.perfis, autor, agora());
     await conexao.commit();
-    return { ...usuario, id };
+    return { success: true, data: { ...usuario, id, acessos, ativo: true } };
   } catch (error) {
     await conexao.rollback();
     throw error;
@@ -168,9 +183,6 @@ export async function criarUsuario(
     conexao.release();
   }
 }
-
-type Alteracao = { success: true; data: UsuarioComPerfis }
-  | { success: false; error: 'permissao' | 'perfilProprio' | 'naoEncontrado' };
 
 export async function alterarUsuario(
   db: Pool, administradorId: number, id: number, conta: Conta, agora: () => Date,
@@ -190,26 +202,33 @@ export async function alterarUsuario(
       await conexao.rollback();
       return { success: false, error: 'perfilProprio' };
     }
-    const [atual] = await conexao.query<{ id: number }[]>('SELECT id FROM usuarios WHERE id = ? FOR UPDATE', [id]);
+    const [atual] = await conexao.query<{ ativo: number }[]>('SELECT ativo FROM usuarios WHERE id = ? FOR UPDATE', [id]);
     if (!atual) {
       await conexao.rollback();
       return { success: false, error: 'naoEncontrado' };
     }
-    const perfisAtuais = await consultarAtribuicoes(conexao, id);
+    if (!atual.ativo) {
+      await conexao.rollback();
+      return { success: false, error: 'contaInativa' };
+    }
+    const perfisAtuais = (await consultarAtribuicoes(conexao, id)).map(({ codigo }) => codigo);
+    const acessos = await validarPerfis(conexao, alteracoes.perfis, perfisAtuais);
+    if (!acessos) {
+      await conexao.rollback();
+      return { success: false, error: 'perfisInvalidos' };
+    }
     await conexao.query(
       'UPDATE usuarios SET nome = ?, login = ?, senha_hash = COALESCE(?, senha_hash) WHERE id = ?',
       [alteracoes.nome, alteracoes.login, novoHash, id],
     );
     await gravarAtribuicoes(conexao, id, perfisAtuais, alteracoes.perfis, autor, agora());
-    const [perfilAntigo] = perfisAtuais;
-    const canalAntigo = perfilAntigo && perfisIniciais[perfilAntigo].canal;
-    const mantemAcesso = canalAntigo === 'app' ? alteracoes.perfis.includes('vendedor')
-      : alteracoes.perfis.some((perfil) => perfisIniciais[perfil].canal === 'web');
-    if (novoHash !== null || !mantemAcesso) {
+    if (novoHash !== null) {
       await conexao.query('DELETE FROM sessoes WHERE usuario_id = ?', [id]);
+    } else {
+      await invalidarSessoesSemAcesso(conexao, id);
     }
     await conexao.commit();
-    return { success: true, data: { ...alteracoes, id } };
+    return { success: true, data: { ...alteracoes, id, acessos, ativo: true } };
   } catch (error) {
     await conexao.rollback();
     throw error;

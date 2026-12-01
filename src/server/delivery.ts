@@ -194,7 +194,7 @@ export async function registrarRecebimento(
     );
     if (!remessa) return { success: false, error: 'remessa' };
     const escopo = remessa.modalidade === 'retirada' ? 'retirada' : 'operacao';
-    if (!permite(usuario.perfis, 'web', 'confirmarRecebimento', escopo)) return { success: false, error: 'perfil' };
+    if (!permite(usuario.acessos, 'web', 'confirmarRecebimento', escopo)) return { success: false, error: 'perfil' };
     const recuperado = await recuperar();
     if (recuperado) return recuperado;
     const [confirmado] = await c.query('SELECT numero FROM recebimentos_remessa WHERE saida_numero = ?', [saida]);

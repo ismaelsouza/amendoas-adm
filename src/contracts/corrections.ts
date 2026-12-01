@@ -15,6 +15,7 @@ const correcao = v.object({
   numero: id, motivo, solicitadaEm: dataIso, solicitadaPor: texto,
   situacao: v.picklist(['pendente', 'aprovada', 'impedida']),
   autorizadaEm: v.nullable(dataIso), autorizadaPor: v.nullable(texto),
+  motivoAutorizacao: v.nullable(texto),
   itens: v.array(itemCorrigido),
 });
 export const correcoesPedidoSchema = v.object({

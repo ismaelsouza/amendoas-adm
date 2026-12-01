@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { parse } from 'valibot';
 import { permite } from '../../../contracts/acesso.js';
-import type { Perfil } from '../../../contracts/acesso.js';
+import type { AcessoPerfil } from '../../../contracts/acesso.js';
 import { filaSchema } from '../../../contracts/pilot.js';
 import type { PedidoFila } from '../../../contracts/pilot.js';
 import { api, json } from '../../shared/api/index.js';
@@ -17,10 +17,11 @@ import { dinheiro } from './valor.js';
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 
 export function Pedidos({ usuarioId, perfis, cadastros }: {
-  usuarioId: number; perfis: readonly Perfil[];
+  usuarioId: number; perfis: readonly AcessoPerfil[];
   cadastros: { total: number | null; atualizar(): void; abrir(): void } | null;
 }) {
-  const podeRegistrar = permite(perfis, 'web', 'registrarBalcao');
+  const podeRegistrar = permite(perfis, 'web', 'registrarBalcao') && permite(perfis, 'web', 'consultarCadastrosBalcao');
+  const podeConsultar = permite(perfis, 'web', 'consultarPedidos');
   const podeExpedir = permite(perfis, 'web', 'consultarSaida');
   const podeConfirmar = permite(perfis, 'web', 'confirmarCampo');
   const podeVerCorrecoes = permite(perfis, 'web', 'consultarCorrecoes');
@@ -54,10 +55,11 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
   }, []);
 
   useEffect(() => {
+    if (!podeConsultar) return;
     const controller = new AbortController();
     void carregar(null, controller.signal);
     return () => controller.abort();
-  }, [carregar]);
+  }, [carregar, podeConsultar]);
 
   function alternarDetalhe(numero: number) {
     setErroConfirmacao('');
@@ -83,13 +85,21 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
       setErroConfirmacao(resultado.mensagem);
       return;
     }
-    setPedidos((atuais) => atuais.map((pedido) => pedido.numero === numero
-      ? { ...pedido, aguardaConfirmacao: false } : pedido));
+    await carregar();
     document.getElementById(`resumo-pedido-${numero}`)?.focus();
   }
 
   const emDetalhe = pedidos.some((pedido) => pedido.numero === selecionado);
   const deCampo = pedidos.filter(({ origem }) => origem === 'campo').length;
+  if (!podeConsultar) return <>
+    <CabecalhoPagina titulo="Pedidos" descricao="A consulta à fila exige uma permissão própria." acoes={podeRegistrar && !novo &&
+      <button type="button" onClick={() => { setNovo(true); setConfirmado(null); }}>Novo pedido de balcão</button>} />
+    {confirmado !== null && <p className="status confirmed" role="status">Pedido nº {confirmado} registrado.</p>}
+    {podeRegistrar && novo && <PedidoBalcao usuarioId={usuarioId} onCancel={() => setNovo(false)} onSaved={(numero) => {
+      setNovo(false);
+      setConfirmado(numero);
+    }} />}
+  </>;
   return <div>
     <div hidden={emDetalhe}>
       <CabecalhoPagina titulo="Fila de pedidos" descricao="Acompanhe as vendas de campo e de balcão." acoes={<>
@@ -174,6 +184,11 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
                 {pedido.aguardaConfirmacao && <p className="status" role="status">
                   O pedido precisa ser confirmado no administrativo antes da saída física.
                 </p>}
+                {pedido.confirmacao && <p className="status">
+                  Confirmado por {pedido.confirmacao.autor} em <time dateTime={pedido.confirmacao.quando}>
+                    {data.format(new Date(pedido.confirmacao.quando))}
+                  </time>. {pedido.confirmacao.motivo}
+                </p>}
                 {erroConfirmacao && <p className="erro" role="alert">{erroConfirmacao}</p>}
                 <div className="actions pedido-acoes" role="group" aria-label="Operações do pedido">
                   {pedido.aguardaConfirmacao && podeConfirmar && <button type="button" disabled={confirmando !== null}
@@ -194,10 +209,11 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
                   </button>}
                 </div>
                 {podeExpedir && !pedido.aguardaConfirmacao && saidaAberta && <SaidaPedido pedidoNumero={pedido.numero}
-                  usuarioId={usuarioId} retiradaImediata={pedido.retiradaImediata} />}
+                  usuarioId={usuarioId} retiradaImediata={pedido.retiradaImediata} podeRegistrar={permite(perfis, 'web', 'registrarSaida')} />}
                 {entregasAbertas && podeVerEntregas && <EntregasPedido pedidoNumero={pedido.numero}
                   usuarioId={usuarioId} perfis={perfis} />}
-                {correcoesAbertas && podeVerCorrecoes && <CorrecoesDoPedido pedido={pedido.numero} aoAprovar={() => void carregar()} />}
+                {correcoesAbertas && podeVerCorrecoes && <CorrecoesDoPedido pedido={pedido.numero}
+                  podeAprovar={permite(perfis, 'web', 'aprovarCorrecao')} aoAprovar={() => void carregar()} />}
               </div>}
             </details>;
           })}
@@ -205,7 +221,7 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
         {cursor !== null && !emDetalhe && <button className="secondary next" type="button" disabled={carregando}
           onClick={() => void carregar(cursor)}>Carregar pedidos anteriores</button>}
       </div>
-      {podeExpedir && !emDetalhe && <aside className="fila-faltas"><AvisoDeFaltas key={versaoFaltas} compacto /></aside>}
+      {permite(perfis, 'web', 'consultarEstoque') && !emDetalhe && <aside className="fila-faltas"><AvisoDeFaltas key={versaoFaltas} compacto /></aside>}
     </div>
   </div>;
 }

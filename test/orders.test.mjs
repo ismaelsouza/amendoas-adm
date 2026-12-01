@@ -58,7 +58,7 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   const estoque = await login('web', 'estoque.piloto');
   const atendente = await login('web', 'balcao.piloto');
   async function perfisDaConta(id) {
-    const rows = await db.query('SELECT perfil_codigo FROM usuarios_perfis WHERE usuario_id = ?', [id]);
+    const rows = await db.query('SELECT perfil_codigo FROM usuarios_perfis WHERE usuario_id = ? AND ativo', [id]);
     return rows.map(({ perfil_codigo }) => perfil_codigo);
   }
   const venda = {

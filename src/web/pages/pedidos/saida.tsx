@@ -41,8 +41,8 @@ function HistoricoSaidas({ saidas }: Pick<Expedicao, 'saidas'>) {
   </section>;
 }
 
-export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata }: {
-  pedidoNumero: number; usuarioId: number; retiradaImediata: boolean;
+export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata, podeRegistrar }: {
+  pedidoNumero: number; usuarioId: number; retiradaImediata: boolean; podeRegistrar: boolean;
 }) {
   const chave = `amendoas-saida-${usuarioId}-${pedidoNumero}`;
   const rota = `/pedidos/${pedidoNumero}/saidas`;
@@ -148,7 +148,7 @@ export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata }: {
     {expedicao && !consultando && !envio && (itensPendentes.length === 0
       ? <p>Não há quantidade pendente de despacho.</p>
       : disponiveis.length === 0 && <p>Nenhum lote disponível para os itens pendentes.</p>)}
-    {(envio !== null || disponiveis.length > 0) && <form className="saida-form" onSubmit={confirmar}>
+    {podeRegistrar && (envio !== null || disponiveis.length > 0) && <form className="saida-form" onSubmit={confirmar}>
       {envio ? <p role="status">Recupere a confirmação antes de registrar outra saída.</p> : <>
         <p>Confira as etiquetas e ajuste as quantidades. Confirme somente quando a mercadoria tiver saído.</p>
         <fieldset disabled={consultando || aguardando}>

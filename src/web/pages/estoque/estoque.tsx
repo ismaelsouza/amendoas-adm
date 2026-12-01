@@ -113,7 +113,9 @@ function ConsultaEntrada() {
   </section>;
 }
 
-export function Estoque({ usuarioId }: { usuarioId: number }) {
+export function Estoque({ usuarioId, podeRegistrar, podeConsultar }: {
+  usuarioId: number; podeRegistrar: boolean; podeConsultar: boolean;
+}) {
   const chaveEnvio = `amendoas-entrada-estoque-${usuarioId}`;
   const [envio, setEnvio] = useState(() => recuperarEnvio(chaveEnvio));
   const [apresentacaoId, setApresentacaoId] = useState(envio?.apresentacaoId ?? 0);
@@ -195,14 +197,14 @@ export function Estoque({ usuarioId }: { usuarioId: number }) {
 
   return <>
     <CabecalhoPagina titulo="Estoque" descricao="Registre entradas e consulte faltas para despacho, saldos e histórico de lotes." />
-    <AvisoDeFaltas key={versaoSaldo} />
+    {podeConsultar && <AvisoDeFaltas key={versaoSaldo} />}
     <div className="estoque-grade">
       <form className="panel estoque-painel" onSubmit={registrar} aria-label="Entrada de mercadoria">
-        <h2>Entrada de mercadoria</h2>
-        {confirmada !== null && <p className="confirmed" role="status">Entrada nº {confirmada} registrada.</p>}
-        {erro && <p className="erro" role="alert">{erro}</p>}
-        {envio && <p className="status" role="status">Recupere a confirmação desta entrada antes de registrar outra.</p>}
-        {!envio && erroCatalogo && <>
+        <h2>{podeRegistrar ? 'Entrada de mercadoria' : 'Consultar apresentação'}</h2>
+        {podeRegistrar && confirmada !== null && <p className="confirmed" role="status">Entrada nº {confirmada} registrada.</p>}
+        {podeRegistrar && erro && <p className="erro" role="alert">{erro}</p>}
+        {podeRegistrar && envio && <p className="status" role="status">Recupere a confirmação desta entrada antes de registrar outra.</p>}
+        {(!envio || !podeRegistrar) && erroCatalogo && <>
           <p className="erro" role="alert">{erroCatalogo}</p>
           <button type="button" className="secondary" onClick={() => { setErroCatalogo(''); setVersaoCatalogo(versaoCatalogo + 1); }}>Tentar novamente</button>
         </>}
@@ -210,14 +212,14 @@ export function Estoque({ usuarioId }: { usuarioId: number }) {
         {!envio && apresentacoes?.length === 0 &&
           <EstadoVazio nivelTitulo="h3" titulo="Nenhum produto foi cadastrado."
             descricao="Para registrar uma entrada, o catálogo precisa ter ao menos uma apresentação." />}
-        {apresentacoes && apresentacoes.length > 0 && <fieldset disabled={envio !== null || aguardando} hidden={envio !== null}>
+        {apresentacoes && apresentacoes.length > 0 && <fieldset disabled={podeRegistrar && (envio !== null || aguardando)} hidden={podeRegistrar && envio !== null}>
           <label>Produto e apresentação
             <select value={apresentacaoId || ''} required onChange={(event) => setApresentacaoId(Number(event.target.value))}>
               <option value="" disabled>Selecione</option>
               {apresentacoes.map((opcao) => <option key={opcao.id} value={opcao.id}>{opcao.apresentacao} · {opcao.unidade}</option>)}
             </select>
           </label>
-          {apresentacao && <>
+          {podeRegistrar && apresentacao && <>
             {linhas.map((lote, indice) => <div className="lote-linha" key={lote.chave}>
               <div className="actions"><h3>Lote {indice + 1}</h3>
                 {linhas.length > 1 && <button type="button" className="link" aria-label={`Remover lote ${indice + 1}`}
@@ -237,17 +239,17 @@ export function Estoque({ usuarioId }: { usuarioId: number }) {
               onClick={() => setLinhas([...linhas, novoLote(proximaChave.current++)])}>Adicionar lote</button>
           </>}
         </fieldset>}
-        {(envio || apresentacao) && <button type="submit" disabled={aguardando}>
+        {podeRegistrar && (envio || apresentacao) && <button type="submit" disabled={aguardando}>
           {aguardando ? 'Registrando…' : envio ? 'Recuperar confirmação' : 'Registrar entrada'}
         </button>}
       </form>
-      <div className="estoque-coluna">
+      {podeConsultar && <div className="estoque-coluna">
         {apresentacao ? <SaldoPorValidade key={`${apresentacao.id}:${versaoSaldo}`} apresentacao={apresentacao} />
           : <section className="panel estoque-painel" aria-label="Saldo por validade">
             <h2>Saldo por validade</h2><p>Selecione uma apresentação para consultar o saldo físico e disponível.</p>
           </section>}
-      </div>
+      </div>}
     </div>
-    <div className="estoque-historico"><ConsultaEntrada /></div>
+    {podeConsultar && <div className="estoque-historico"><ConsultaEntrada /></div>}
   </>;
 }

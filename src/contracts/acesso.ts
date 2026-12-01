@@ -11,14 +11,15 @@ export const perfisIniciais = {
   entregador: { nome: 'Entregador', canal: 'app' },
 } as const;
 
-export type Perfil = keyof typeof perfisIniciais;
-export type Canal = (typeof perfisIniciais)[Perfil]['canal'];
-export const codigosDosPerfis = Object.keys(perfisIniciais).filter((codigo): codigo is Perfil =>
+type PerfilInicial = keyof typeof perfisIniciais;
+export const canalSchema = v.picklist(['web', 'app']);
+export type Canal = v.InferOutput<typeof canalSchema>;
+export type Perfil = string;
+export const codigosDosPerfis = Object.keys(perfisIniciais).filter((codigo): codigo is PerfilInicial =>
   Object.hasOwn(perfisIniciais, codigo));
-export const perfilSchema = v.picklist(codigosDosPerfis);
-export const perfisSchema = v.pipe(v.array(perfilSchema), v.maxLength(codigosDosPerfis.length),
-  v.check((perfis) => new Set(perfis).size === perfis.length
-    && new Set(perfis.map((perfil) => perfisIniciais[perfil].canal)).size <= 1));
+export const perfilSchema = v.pipe(v.string(), v.regex(/^[a-z0-9_-]{1,60}$/));
+export const perfisSchema = v.pipe(v.array(perfilSchema), v.maxLength(100),
+  v.check((perfis) => new Set(perfis).size === perfis.length));
 
 const operacao = { escopo: 'operacao' } as const;
 const proprio = { escopo: 'proprio' } as const;
@@ -40,7 +41,8 @@ const campo = {
 export type Escopo = 'operacao' | 'proprio' | 'retirada';
 export type Acao = keyof typeof pedidos | keyof typeof vendaBalcao | keyof typeof estoque
   | keyof typeof aprovacoes | keyof typeof gestao | keyof typeof campo;
-const permissoes: Record<Perfil, Partial<Record<Acao, { escopo: Escopo }>>> = {
+type Permissao = { acao: Acao; escopo: Escopo };
+const permissoes: Record<PerfilInicial, Partial<Record<Acao, { escopo: Escopo }>>> = {
   administrador: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao },
   gerente: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes },
   estoque: { ...pedidos, ...estoque },
@@ -51,10 +53,65 @@ const permissoes: Record<Perfil, Partial<Record<Acao, { escopo: Escopo }>>> = {
   entregador: {},
 };
 
-export function permite(perfis: readonly Perfil[], canal: Canal, acao: Acao, escopo: Escopo = 'operacao'): boolean {
-  return perfis.some((perfil) => {
-    const permissao = permissoes[perfil][acao];
-    return perfisIniciais[perfil].canal === canal
-      && permissao !== undefined && (permissao.escopo === 'operacao' || permissao.escopo === escopo);
+const todasAsAcoes = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...campo };
+const acoes = Object.keys(todasAsAcoes).filter((acao): acao is Acao => Object.hasOwn(todasAsAcoes, acao));
+const escopoSchema = v.picklist(['operacao', 'proprio', 'retirada']);
+export const permissoesSchema = v.pipe(v.array(v.strictObject({ acao: v.picklist(acoes), escopo: escopoSchema })),
+  v.maxLength(acoes.length), v.check((lista) => new Set(lista.map(({ acao }) => acao)).size === lista.length));
+export const acessoPerfilSchema = v.object({
+  codigo: perfilSchema, nome: v.string(), canal: canalSchema, permissoes: permissoesSchema, ativo: v.optional(v.boolean(), true),
+});
+export type AcessoPerfil = v.InferOutput<typeof acessoPerfilSchema>;
+
+const reservadas = new Set<Acao>(['gerirUsuarios', 'confirmarCampo', 'aprovarCorrecao', 'cancelarPendente']);
+const web = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao };
+
+export function acessoInicial(codigo: Perfil): AcessoPerfil | undefined {
+  const inicial = codigosDosPerfis.find((valor) => valor === codigo);
+  if (!inicial) return undefined;
+  const regras = permissoes[inicial];
+  return { ...perfisIniciais[inicial], codigo, ativo: true, permissoes: acoes.flatMap((acao) => {
+    const regra = regras[acao];
+    return regra ? [{ acao, escopo: regra.escopo }] : [];
+  }) };
+}
+
+export function permissoesEditaveis(canal: Canal, codigo?: Perfil): Permissao[] {
+  if (codigo === 'financeiro' || codigo === 'producao' || codigo === 'entregador') return [];
+  const regras: Partial<Record<Acao, { escopo: Escopo }>> = canal === 'app' ? campo : web;
+  return acoes.flatMap((acao) => {
+    const regra = regras[acao];
+    if (!regra || reservadas.has(acao)) return [];
+    if (canal === 'web' && acao === 'confirmarRecebimento') {
+      return [{ acao, escopo: 'operacao' }, { acao, escopo: 'retirada' }];
+    }
+    return [{ acao, escopo: regra.escopo }];
   });
 }
+
+export function permissoesReservadas(codigo: Perfil): Permissao[] {
+  return acessoInicial(codigo)?.permissoes.filter(({ acao }) => reservadas.has(acao)) ?? [];
+}
+
+export function permite(perfis: readonly AcessoPerfil[], canal: Canal, acao: Acao, escopo: Escopo = 'operacao'): boolean {
+  return perfis.some((perfil) => perfil.ativo && perfil.canal === canal && perfil.permissoes.some((permissao) =>
+    permissao.acao === acao && (permissao.escopo === 'operacao' || permissao.escopo === escopo)));
+}
+
+export const nomesDasAcoes: Record<Acao, string> = {
+  gerirUsuarios: 'Gerenciar usuários, perfis e permissões', gerirProdutos: 'Gerenciar produtos',
+  conferirCadastros: 'Conferir cadastros de clientes', consultarPedidos: 'Consultar pedidos',
+  consultarEntregas: 'Consultar entregas', confirmarRecebimento: 'Confirmar recebimento',
+  consultarCadastrosBalcao: 'Consultar cadastros do balcão', registrarBalcao: 'Registrar pedido de balcão',
+  consultarEstoque: 'Consultar estoque', registrarEntrada: 'Registrar entrada de estoque',
+  consultarSaida: 'Consultar saída física', registrarSaida: 'Confirmar saída física',
+  consultarDevolucoes: 'Consultar devoluções', registrarDevolucao: 'Registrar devolução',
+  confirmarCampo: 'Confirmar pedido de campo', consultarCorrecoes: 'Consultar correções',
+  aprovarCorrecao: 'Aprovar correção', cancelarPendente: 'Cancelar saldo pendente',
+  consultarCadastrosCampo: 'Consultar cadastros de campo', cadastrarClienteCampo: 'Cadastrar cliente de campo',
+  registrarCampo: 'Enviar pedido de campo', solicitarCorrecao: 'Solicitar correção',
+};
+
+export const nomesDosEscopos: Record<Escopo, string> = {
+  operacao: 'Toda a operação', proprio: 'Pedidos da própria conta', retirada: 'Somente retiradas',
+};

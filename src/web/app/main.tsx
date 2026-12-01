@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { parse } from 'valibot';
 import { loginWebConfigSchema } from '../../contracts/login-web.js';
-import { permite, perfisIniciais } from '../../contracts/acesso.js';
+import { permite } from '../../contracts/acesso.js';
 import type { Acao } from '../../contracts/acesso.js';
 import { ambienteSchema, usuarioComPerfisSchema } from '../../contracts/pilot.js';
 import type { Ambiente, UsuarioComPerfis } from '../../contracts/pilot.js';
@@ -11,6 +11,7 @@ import { CadastrosPendentes, useTotalCadastrosPendentes } from '../pages/cadastr
 import { Estoque } from '../pages/estoque/index.js';
 import { Pedidos } from '../pages/pedidos/index.js';
 import { Produtos } from '../pages/produtos/index.js';
+import { Perfis } from '../pages/perfis/perfis.js';
 import { Usuarios } from '../pages/usuarios/index.js';
 import { acessoRecusado, api, json } from '../shared/api/index.js';
 import { Icone } from '../shared/ui/icone.js';
@@ -25,15 +26,19 @@ import './style.css';
 
 const titulos = {
   pedidos: 'Pedidos', estoque: 'Estoque', produtos: 'Produtos', cadastros: 'Conferência de clientes', usuarios: 'Usuários',
+  perfis: 'Perfis e permissões',
 };
 type Tela = keyof typeof titulos;
-const acessoDaTela: Record<Tela, Acao> = {
-  pedidos: 'consultarPedidos', estoque: 'consultarEstoque', produtos: 'gerirProdutos',
-  cadastros: 'conferirCadastros', usuarios: 'gerirUsuarios',
+const acessoDaTela: Record<Tela, readonly Acao[]> = {
+  pedidos: ['consultarPedidos', 'registrarBalcao', 'consultarCadastrosBalcao', 'consultarSaida', 'registrarSaida',
+    'consultarEntregas', 'confirmarRecebimento', 'consultarCorrecoes', 'aprovarCorrecao', 'confirmarCampo',
+    'cancelarPendente', 'consultarDevolucoes', 'registrarDevolucao'],
+  estoque: ['consultarEstoque', 'registrarEntrada'], produtos: ['gerirProdutos'],
+  cadastros: ['conferirCadastros'], usuarios: ['gerirUsuarios'], perfis: ['gerirUsuarios'],
 };
 const modulos: { nome: string; grupos: { nome?: string; telas: Tela[] }[] }[] = [
   { nome: 'Administrativo', grupos: [
-    { telas: ['pedidos'] }, { nome: 'Cadastros', telas: ['produtos', 'cadastros'] }, { telas: ['usuarios'] },
+    { telas: ['pedidos'] }, { nome: 'Cadastros', telas: ['produtos', 'cadastros'] }, { telas: ['usuarios', 'perfis'] },
   ] },
   { nome: 'Financeiro', grupos: [] },
   { nome: 'Estoque', grupos: [{ telas: ['estoque'] }] },
@@ -142,15 +147,17 @@ function App() {
   const [erro, setErro] = useState('');
   const [saindo, setSaindo] = useState(false);
   const temSessao = Boolean(usuario);
-  const perfis = usuario?.perfis ?? [];
+  const perfis = usuario?.acessos ?? [];
+  const permiteTela = (tela: Tela) => acessoDaTela[tela].some((acao) =>
+    permite(perfis, 'web', acao) || (acao === 'confirmarRecebimento' && permite(perfis, 'web', acao, 'retirada')));
   const podeConferir = permite(perfis, 'web', 'conferirCadastros');
   const pendencias = useTotalCadastrosPendentes(podeConferir);
   const navegacao = modulos.map(({ nome, grupos }) => ({
     nome, grupos: grupos.map(({ nome, telas }) => ({
-      nome, telas: telas.filter((tela) => permite(perfis, 'web', acessoDaTela[tela])),
+      nome, telas: telas.filter(permiteTela),
     })).filter(({ telas }) => telas.length > 0),
   })).filter(({ grupos }) => grupos.length > 0);
-  const tela = permite(perfis, 'web', acessoDaTela[destino]) ? destino : navegacao[0]?.grupos[0]?.telas[0];
+  const tela = permiteTela(destino) ? destino : navegacao[0]?.grupos[0]?.telas[0];
 
   useEffect(() => {
     void api('/ambiente', (value) => parse(ambienteSchema, value)).then((resultado) => {
@@ -246,7 +253,7 @@ function App() {
           <span className="masthead-mobile">{tela ? titulos[tela] : 'Administrativo'}</span>
         </div>
         <div className="usuario">
-          <div><strong>{usuario.nome}</strong><small>{perfis.map((perfil) => perfisIniciais[perfil].nome).join(' · ')}</small></div>
+          <div><strong>{usuario.nome}</strong><small>{perfis.map(({ nome }) => nome).join(' · ')}</small></div>
           <button type="button" className="secondary" disabled={saindo} onClick={sair}><Icone nome="sair" /> Sair</button>
         </div>
       </header>
@@ -255,10 +262,15 @@ function App() {
         {!tela && <EstadoVazio titulo="Nenhum módulo disponível" descricao="Seus perfis ainda não têm acesso às rotinas publicadas no ADM." />}
         {tela === 'pedidos' && <Pedidos usuarioId={usuario.id} perfis={perfis}
           cadastros={podeConferir ? { ...pendencias, abrir: () => abrirTela('cadastros') } : null} />}
-        {tela === 'estoque' && <Estoque usuarioId={usuario.id} />}
+        {tela === 'estoque' && <Estoque usuarioId={usuario.id} podeRegistrar={permite(perfis, 'web', 'registrarEntrada')}
+          podeConsultar={permite(perfis, 'web', 'consultarEstoque')} />}
         {tela === 'produtos' && <Produtos usuarioId={usuario.id} />}
         {tela === 'cadastros' && <CadastrosPendentes aoAtualizar={pendencias.atualizar} />}
-        {tela === 'usuarios' && <Usuarios usuarioAtual={usuario} aoEditarContaAtual={setUsuario} />}
+        {tela === 'usuarios' && <Usuarios usuarioAtual={usuario} aoEditarContaAtual={(conta) => {
+          const acessos = conta.acessos.filter(({ canal, ativo }) => canal === 'web' && ativo);
+          setUsuario({ ...conta, acessos, perfis: acessos.map(({ codigo }) => codigo) });
+        }} />}
+        {tela === 'perfis' && <Perfis />}
       </main>
     </div>
   </>;

@@ -17,7 +17,7 @@ if (recaptcha === 'invalida') {
 }
 const db = openDb();
 try {
-  await db.query(`SELECT 1 FROM usuarios u
+  await db.query(`SELECT u.ativo, up.ativo, p.ativo, p.permissoes, h.id FROM usuarios u
     JOIN usuarios_perfis up ON up.usuario_id = u.id
     JOIN perfis p ON p.codigo = up.perfil_codigo
     LEFT JOIN historico_atribuicoes h ON h.usuario_id = u.id LIMIT 1`);
