@@ -1,5 +1,11 @@
 # Casa das Amêndoas
 
+## Produção no MVP 2
+
+A [spec ADM #56](https://github.com/ismaelsouza/amendoas-adm/issues/56) reúne as decisões confirmadas para **Demanda e saldos**, **Materiais** e **Fracionamentos**. Em 02/12/2026, Ismael autorizou a implementação das ADMs [#63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e [#64](https://github.com/ismaelsouza/amendoas-adm/issues/64) em DSV. O Administrador identifica os materiais em Produtos. Estoque reaproveita o saldo do depósito e conta separadamente o que já está na Produção. A solicitação só movimenta a quantidade que Estoque confirma como entregue. O fracionamento baixa o granel da Produção por lote, incluindo a perda informada, e conserva o código da etiqueta. A chefia encaminha o lançamento. Estoque confirma a quantidade apta dentro da validade antes de liberá-la para despacho.
+
+Os resultados da publicação ficam nas duas Issues e no Essentials privado. A próxima frente, [ADM #65](https://github.com/ismaelsouza/amendoas-adm/issues/65), aguarda a decisão de vínculo entre a rota planejada e a remessa e o que pode mudar após a saída física.
+
 ## Estado em 30/11/2026
 
 A primeira miniversão foi aceita em HML. A rodada cobriu o pedido offline, a fila comum, o estoque por lote, o despacho, a entrega e a devolução. A validação do novo layout da PWA em Android e iPhone físicos ainda está pendente.

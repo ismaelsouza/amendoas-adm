@@ -11,6 +11,8 @@ import { CadastrosPendentes, useTotalCadastrosPendentes } from '../pages/cadastr
 import { Estoque } from '../pages/estoque/index.js';
 import { Pedidos } from '../pages/pedidos/index.js';
 import { Demanda } from '../pages/producao/demanda.js';
+import { Fracionamentos } from '../pages/producao/fracionamentos.js';
+import { Materiais } from '../pages/producao/materiais.js';
 import { Produtos } from '../pages/produtos/index.js';
 import { Perfis } from '../pages/perfis/perfis.js';
 import { Usuarios } from '../pages/usuarios/index.js';
@@ -27,7 +29,7 @@ import './style.css';
 
 const titulos = {
   pedidos: 'Pedidos', estoque: 'Estoque', produtos: 'Produtos', cadastros: 'Conferência de clientes', usuarios: 'Usuários',
-  perfis: 'Perfis e permissões', producao: 'Demanda e saldos',
+  perfis: 'Perfis e permissões', producao: 'Demanda e saldos', materiais: 'Materiais', fracionamentos: 'Fracionamentos',
 };
 type Tela = keyof typeof titulos;
 const acessoDaTela: Record<Tela, readonly Acao[]> = {
@@ -37,6 +39,7 @@ const acessoDaTela: Record<Tela, readonly Acao[]> = {
   estoque: ['consultarEstoque', 'registrarEntrada'], produtos: ['gerirProdutos'],
   cadastros: ['conferirCadastros'], usuarios: ['gerirUsuarios'], perfis: ['gerirUsuarios'],
   producao: ['consultarDemandaProducao'],
+  materiais: ['consultarMateriais'], fracionamentos: ['consultarFracionamentos', 'lancarFracionamento'],
 };
 const modulos: { nome: string; grupos: { nome?: string; telas: Tela[] }[] }[] = [
   { nome: 'Administrativo', grupos: [
@@ -44,7 +47,7 @@ const modulos: { nome: string; grupos: { nome?: string; telas: Tela[] }[] }[] = 
   ] },
   { nome: 'Financeiro', grupos: [] },
   { nome: 'Estoque', grupos: [{ telas: ['estoque'] }] },
-  { nome: 'Produção', grupos: [{ telas: ['producao'] }] },
+  { nome: 'Produção', grupos: [{ telas: ['producao', 'materiais', 'fracionamentos'] }] },
 ];
 
 function Identidade({ clara = false }: { clara?: boolean }) {
@@ -268,6 +271,13 @@ function App() {
           podeConsultar={permite(perfis, 'web', 'consultarEstoque')} />}
         {tela === 'produtos' && <Produtos usuarioId={usuario.id} />}
         {tela === 'producao' && <Demanda />}
+        {tela === 'materiais' && <Materiais key={usuario.id} usuarioId={usuario.id}
+          podeSolicitar={permite(perfis, 'web', 'solicitarMateriais')} podeContar={permite(perfis, 'web', 'registrarContagemMaterial')}
+          podeEntregar={permite(perfis, 'web', 'entregarMateriais')} />}
+        {tela === 'fracionamentos' && <Fracionamentos key={usuario.id} usuarioId={usuario.id}
+          podeConsultar={permite(perfis, 'web', 'consultarFracionamentos')}
+          podeLancar={permite(perfis, 'web', 'lancarFracionamento') && permite(perfis, 'web', 'consultarMateriais')}
+          podeEncaminhar={permite(perfis, 'web', 'encaminharFracionamento')} podeConferir={permite(perfis, 'web', 'conferirFracionamento')} />}
         {tela === 'cadastros' && <CadastrosPendentes aoAtualizar={pendencias.atualizar} />}
         {tela === 'usuarios' && <Usuarios usuarioAtual={usuario} aoEditarContaAtual={(conta) => {
           const acessos = conta.acessos.filter(({ canal, ativo }) => canal === 'web' && ativo);

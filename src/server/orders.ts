@@ -38,7 +38,8 @@ export async function registrarPedido(
     const numero = Number(insercao.insertId);
     for (const item of itens) {
       const [apresentacao] = await conexao.query<Cadastros['apresentacoes']>(
-        'SELECT id, apresentacao, unidade, preco_padrao_centavos AS precoUnitarioCentavos FROM apresentacoes WHERE id = ?', [item.apresentacaoId],
+        `SELECT id, apresentacao, unidade, preco_padrao_centavos AS precoUnitarioCentavos
+         FROM apresentacoes WHERE id = ? AND NOT uso_interno`, [item.apresentacaoId],
       );
       if (!apresentacao || (apresentacao.unidade !== 'kg' && item.quantidade.includes('.'))) {
         await conexao.rollback();
@@ -173,7 +174,7 @@ export async function listarCadastros(db: Pool): Promise<Cadastros> {
   const [clientes, apresentacoes] = await Promise.all([
     db.query<Cadastros['clientes']>('SELECT id, nome FROM clientes ORDER BY nome'),
     db.query<Cadastros['apresentacoes']>(`SELECT id, apresentacao, unidade,
-      preco_padrao_centavos AS precoUnitarioCentavos FROM apresentacoes ORDER BY apresentacao`),
+      preco_padrao_centavos AS precoUnitarioCentavos FROM apresentacoes WHERE NOT uso_interno ORDER BY apresentacao`),
   ]);
   return { clientes, apresentacoes };
 }

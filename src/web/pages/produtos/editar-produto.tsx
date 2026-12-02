@@ -4,7 +4,7 @@ import { safeParse } from 'valibot';
 import { editarProdutoSchema, minimoCompativel } from '../../../contracts/catalogo.js';
 import type { Produto } from '../../../contracts/catalogo.js';
 import { api, json } from '../../shared/api/index.js';
-import { CampoMinimo, CamposApresentacao, lerApresentacao, lerMinimo, lerPreco, rotulosUnidade, valorEmReais } from './campos-apresentacao.js';
+import { CampoMinimo, CampoTipoMaterial, CamposApresentacao, lerApresentacao, lerMinimo, lerPreco, rotulosUnidade, valorEmReais } from './campos-apresentacao.js';
 import { EditarFoto } from './foto.js';
 
 export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: {
@@ -32,12 +32,18 @@ export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: 
       const mudouNome = nome !== item.nome.replace(/[\r\n]/g, '');
       const mudouPreco = preco !== valorEmReais.format(item.precoPadraoCentavos / 100);
       const mudouMinimo = estoqueMinimo !== item.estoqueMinimo;
-      if (!mudouNome && !mudouPreco && !mudouMinimo) return [];
+      const tipoMaterial = campos.get(`material-${item.id}`);
+      const mudouTipo = Boolean(tipoMaterial) && tipoMaterial !== item.tipoMaterial;
+      const usoInterno = item.unidade === 'unidade' || campos.has(`interno-${item.id}`);
+      const mudouUso = usoInterno !== Boolean(item.usoInterno);
+      if (!mudouNome && !mudouPreco && !mudouMinimo && !mudouTipo && !mudouUso) return [];
       return [{
         id: item.id,
         ...(mudouNome && { nome }),
         ...(mudouPreco && { precoPadraoCentavos: lerPreco(preco) }),
         ...(mudouMinimo && { estoqueMinimo }),
+        ...(mudouTipo && { tipoMaterial }),
+        ...(mudouUso && { usoInterno }),
       }];
     });
     if (produto.apresentacoes.some((item) => !minimoCompativel(lerMinimo(campos.get(`minimo-${item.id}`)), item.unidade))) {
@@ -86,6 +92,11 @@ export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: 
             </label>
           </div>
           <CampoMinimo name={`minimo-${item.id}`} minimo={item.estoqueMinimo} fracionado={item.unidade === 'kg'} />
+          <CampoTipoMaterial name={`material-${item.id}`} tipo={item.tipoMaterial} />
+          <label className="produto-uso-interno">
+            <input name={`interno-${item.id}`} type="checkbox" defaultChecked={item.usoInterno} disabled={item.unidade === 'unidade'} />
+            Somente uso interno (fora do catálogo de vendas)
+          </label>
         </fieldset>;
       })}
       {novaApresentacao && <CamposApresentacao legenda="Nova apresentação" desabilitado={salvando || desatualizado} />}

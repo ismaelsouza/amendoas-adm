@@ -99,3 +99,5 @@
 .produto-sem-foto svg { width: 2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .produto-foto-dica { margin: .3rem 0; color: var(--secondary); font-size: .85rem; }
 .produto-foto-arquivo { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
+.produto-uso-interno { display: flex; gap: .55rem; align-items: center; }
+.produto-uso-interno input { width: auto; }

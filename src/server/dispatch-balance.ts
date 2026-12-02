@@ -71,7 +71,8 @@ function consultarDemanda(db: Pool, agora: Date, incluirSemPedidos: boolean): Pr
      LEFT JOIN (
        SELECT apresentacao_id, SUM(saldo) AS total FROM lotes_estoque
        WHERE validade >= ? AND saldo > 0 GROUP BY apresentacao_id
-     ) saldo ON saldo.apresentacao_id = a.id
+      ) saldo ON saldo.apresentacao_id = a.id
+      WHERE NOT a.uso_interno OR d.pedida + d.reposicao > d.despachada + d.cancelada
      ORDER BY produto, apresentacao, apresentacaoId`,
     [dataLocal(agora)],
   );

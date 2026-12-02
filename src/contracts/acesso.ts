@@ -34,19 +34,25 @@ const aprovacoes = {
   confirmarCampo: operacao, consultarCorrecoes: operacao, aprovarCorrecao: operacao, cancelarPendente: operacao,
 };
 const gestao = { gerirUsuarios: operacao, gerirProdutos: operacao, conferirCadastros: operacao };
-const producao = { consultarDemandaProducao: operacao };
+const materiais = { consultarMateriais: operacao };
+const consultaFracionamento = { consultarFracionamentos: operacao };
+const producao = { consultarDemandaProducao: operacao, ...materiais, solicitarMateriais: operacao,
+  ...consultaFracionamento, lancarFracionamento: operacao };
+const deposito = { ...materiais, registrarContagemMaterial: operacao, entregarMateriais: operacao,
+  ...consultaFracionamento, conferirFracionamento: operacao };
+const chefia = { encaminharFracionamento: operacao };
 const campo = {
   consultarCadastrosCampo: operacao, cadastrarClienteCampo: operacao, registrarCampo: operacao,
   consultarPedidos: proprio, consultarEntregas: proprio, consultarCorrecoes: proprio, solicitarCorrecao: proprio,
 };
 export type Escopo = 'operacao' | 'proprio' | 'retirada';
 export type Acao = keyof typeof pedidos | keyof typeof vendaBalcao | keyof typeof estoque
-  | keyof typeof aprovacoes | keyof typeof gestao | keyof typeof campo | keyof typeof producao;
+  | keyof typeof aprovacoes | keyof typeof gestao | keyof typeof campo | keyof typeof producao | keyof typeof deposito | keyof typeof chefia;
 type Permissao = { acao: Acao; escopo: Escopo };
 const permissoes: Record<PerfilInicial, Partial<Record<Acao, { escopo: Escopo }>>> = {
-  administrador: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao },
+  administrador: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao, ...deposito, ...chefia },
   gerente: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes },
-  estoque: { ...pedidos, ...estoque },
+  estoque: { ...pedidos, ...estoque, ...deposito },
   balcao: { ...pedidos, ...vendaBalcao },
   vendedor: campo,
   financeiro: {},
@@ -54,7 +60,7 @@ const permissoes: Record<PerfilInicial, Partial<Record<Acao, { escopo: Escopo }>
   entregador: {},
 };
 
-const todasAsAcoes = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...campo, ...producao };
+const todasAsAcoes = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...campo, ...producao, ...deposito, ...chefia };
 const acoes = Object.keys(todasAsAcoes).filter((acao): acao is Acao => Object.hasOwn(todasAsAcoes, acao));
 const escopoSchema = v.picklist(['operacao', 'proprio', 'retirada']);
 export const permissoesSchema = v.pipe(v.array(v.strictObject({ acao: v.picklist(acoes), escopo: escopoSchema })),
@@ -65,7 +71,7 @@ export const acessoPerfilSchema = v.object({
 export type AcessoPerfil = v.InferOutput<typeof acessoPerfilSchema>;
 
 const reservadas = new Set<Acao>(['gerirUsuarios', 'confirmarCampo', 'aprovarCorrecao', 'cancelarPendente']);
-const web = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao };
+const web = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao, ...deposito, ...chefia };
 
 export function acessoInicial(codigo: Perfil): AcessoPerfil | undefined {
   const inicial = codigosDosPerfis.find((valor) => valor === codigo);
@@ -112,6 +118,14 @@ export const nomesDasAcoes: Record<Acao, string> = {
   consultarCadastrosCampo: 'Consultar cadastros de campo', cadastrarClienteCampo: 'Cadastrar cliente de campo',
   registrarCampo: 'Enviar pedido de campo', solicitarCorrecao: 'Solicitar correção',
   consultarDemandaProducao: 'Consultar demanda e saldos da Produção',
+  consultarMateriais: 'Consultar saldos e solicitações de materiais',
+  solicitarMateriais: 'Solicitar materiais ao depósito',
+  registrarContagemMaterial: 'Registrar contagem inicial de material',
+  entregarMateriais: 'Confirmar entrega de materiais',
+  consultarFracionamentos: 'Consultar fracionamentos',
+  lancarFracionamento: 'Lançar fracionamento',
+  encaminharFracionamento: 'Encaminhar lote da Produção',
+  conferirFracionamento: 'Confirmar entrada de produto acabado',
 };
 
 export const nomesDosEscopos: Record<Escopo, string> = {

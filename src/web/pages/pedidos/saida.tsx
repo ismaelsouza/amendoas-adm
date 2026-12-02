@@ -12,6 +12,10 @@ const quantidadeBr = (valor: string) => valor.replace('.', ',');
 const dataCurta = (valor: string) => valor.split('-').reverse().join('/');
 const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 
+function IdentificacaoLote({ codigo, origem }: Pick<Expedicao['itens'][number]['lotes'][number], 'codigo' | 'origem'>) {
+  return <>{codigo}{origem && <><br /><small>Validade de origem: {dataCurta(origem.validade)}</small></>}</>;
+}
+
 function recuperarEnvio(chave: string): SaidaEstoque | null {
   try {
     const salvo = sessionStorage.getItem(chave);
@@ -32,7 +36,7 @@ function HistoricoSaidas({ saidas }: Pick<Expedicao, 'saidas'>) {
         <table aria-label={`Lotes da saída ${saida.numero}`}>
           <thead><tr><th>Apresentação</th><th>Lote</th><th>Validade</th><th>Saiu</th></tr></thead>
           <tbody>{saida.lotes.map((lote) => <tr key={lote.loteId}>
-            <td>{lote.apresentacao}</td><td>{lote.codigo}</td><td>{dataCurta(lote.validade)}</td>
+            <td>{lote.apresentacao}</td><td><IdentificacaoLote {...lote} /></td><td>{dataCurta(lote.validade)}</td>
             <td>{quantidadeBr(lote.quantidade)} {lote.unidade}</td>
           </tr>)}</tbody>
         </table>
@@ -164,9 +168,10 @@ export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata, podeReg
             <table aria-label={`Lotes disponíveis de ${item.apresentacao}`}>
               <thead><tr><th>Lote</th><th>Validade</th><th>Disponível</th><th>Sugerida</th><th>Quantidade ({item.unidade})</th></tr></thead>
               <tbody>{item.lotes.map((lote) => <tr key={lote.loteId}>
-                <td>{lote.codigo}</td><td>{dataCurta(lote.validade)}</td>
+                <td><IdentificacaoLote {...lote} /></td><td>{dataCurta(lote.validade)}</td>
                 <td>{quantidadeBr(lote.disponivel)}</td><td>{quantidadeBr(lote.sugerida)}</td>
-                <td><input aria-label={`Quantidade do lote ${lote.codigo} · ${dataCurta(lote.validade)} · ${item.apresentacao}`}
+                <td><input aria-label={`Quantidade do lote ${lote.codigo} · ${dataCurta(lote.validade)} · ${item.apresentacao}${
+                  lote.origem ? ` · origem: ${dataCurta(lote.origem.validade)}` : ''}`}
                   placeholder="0" inputMode={item.unidade === 'kg' ? 'decimal' : 'numeric'} maxLength={10}
                   value={quantidades[lote.loteId] ?? ''}
                   onChange={(event) => setQuantidades({ ...quantidades, [lote.loteId]: event.target.value })} /></td>

@@ -13,6 +13,7 @@ type Remessa = Expedicao['saidas'][number];
 type Lote = {
   loteId: number; apresentacaoId: number; codigo: string; validade: string; saldo: string;
 };
+type Origem = { origemId: number | null; validadeOrigem: string | null };
 type ConfirmacaoSaida = { saidaId: string; numero: number };
 type RegistroSaida = { success: true; criado: boolean; data: ConfirmacaoSaida }
   | { success: false; error: 'pedido' | 'naoConfirmado' | 'lote' | 'modalidade' | 'quantidade' | 'pendente' | 'saldo' | 'conflito' | 'concorrencia' };
@@ -23,36 +24,40 @@ async function lerRemessas(conexao: PoolConnection, pedidoNumero: number): Promi
      FROM saidas_estoque WHERE pedido_numero = ? ORDER BY numero DESC`, [pedidoNumero],
   );
   if (remessas.length === 0) return [];
-  const lotes = await conexao.query<(Remessa['lotes'][number] & { saidaNumero: number })[]>(
+  const lotes = await conexao.query<(Remessa['lotes'][number] & Origem & { saidaNumero: number })[]>(
     `SELECT s.numero AS saidaNumero, l.id AS loteId, l.codigo, DATE_FORMAT(l.validade, '%Y-%m-%d') AS validade,
+       o.id AS origemId, DATE_FORMAT(o.validade, '%Y-%m-%d') AS validadeOrigem,
        i.apresentacao_id AS apresentacaoId, i.apresentacao, i.unidade, item.quantidade
      FROM saidas_estoque s
      JOIN itens_saida_estoque item ON item.saida_numero = s.numero
      JOIN lotes_estoque l ON l.id = item.lote_id
+     LEFT JOIN lotes_estoque o ON o.id = l.lote_origem_id
      JOIN itens_pedido i ON i.pedido_numero = s.pedido_numero AND i.apresentacao_id = l.apresentacao_id
-     WHERE s.pedido_numero = ? ORDER BY i.apresentacao_id, l.validade, l.codigo`, [pedidoNumero],
+     WHERE s.pedido_numero = ? ORDER BY i.apresentacao_id, l.validade, l.codigo, l.id`, [pedidoNumero],
   );
   const agrupados = Map.groupBy(lotes, (lote) => lote.saidaNumero);
   return remessas.map((remessa) => ({
     ...remessa,
-    lotes: (agrupados.get(remessa.numero) ?? []).map(({ saidaNumero: _, ...lote }) => ({
+    lotes: (agrupados.get(remessa.numero) ?? []).map(({ saidaNumero: _, origemId, validadeOrigem, ...lote }) => ({
       ...lote, quantidade: formatar(milesimos(lote.quantidade), lote.unidade),
+      ...(origemId && validadeOrigem && { origem: { loteId: origemId, validade: validadeOrigem } }),
     })),
   }));
 }
 
-function montarItem(item: ItemPedido, lotes: Lote[]): ItemExpedicao {
+function montarItem(item: ItemPedido, lotes: (Lote & Origem)[]): ItemExpedicao {
   const { apresentacaoId, apresentacao, unidade, pedida, despachada } = item;
   const pendente = pendenteDeDespacho(item);
   let porAlocar = pendente;
   let disponivel = 0n;
-  const sugestoes = lotes.map(({ loteId, codigo, validade, saldo }) => {
+  const sugestoes = lotes.map(({ loteId, codigo, validade, saldo, origemId, validadeOrigem }) => {
     const qtd = milesimos(saldo);
     const sugerida = porAlocar < qtd ? porAlocar : qtd;
     porAlocar -= sugerida;
     disponivel += qtd;
     return {
       loteId, codigo, validade, disponivel: formatar(qtd, unidade), sugerida: formatar(sugerida, unidade),
+      ...(origemId && validadeOrigem && { origem: { loteId: origemId, validade: validadeOrigem } }),
     };
   });
   return {
@@ -73,12 +78,14 @@ export async function consultarExpedicao(db: Pool, pedidoNumero: number, agora: 
       return null;
     }
     const itens = await lerItensParaDespacho(conexao, pedidoNumero);
-    const lotes = await conexao.query<Lote[]>(
+    const lotes = await conexao.query<(Lote & Origem)[]>(
       `SELECT l.id AS loteId, l.apresentacao_id AS apresentacaoId, l.codigo,
-         DATE_FORMAT(l.validade, '%Y-%m-%d') AS validade, l.saldo
+         DATE_FORMAT(l.validade, '%Y-%m-%d') AS validade, l.saldo,
+         o.id AS origemId, DATE_FORMAT(o.validade, '%Y-%m-%d') AS validadeOrigem
        FROM lotes_estoque l JOIN itens_pedido i ON i.apresentacao_id = l.apresentacao_id
+       LEFT JOIN lotes_estoque o ON o.id = l.lote_origem_id
        WHERE i.pedido_numero = ? AND l.validade >= ? AND l.saldo > 0
-       ORDER BY l.apresentacao_id, l.validade, l.codigo`, [pedidoNumero, dataLocal(agora)],
+       ORDER BY l.apresentacao_id, l.validade, l.codigo, l.id`, [pedidoNumero, dataLocal(agora)],
     );
     const saidas = await lerRemessas(conexao, pedidoNumero);
     await conexao.commit();

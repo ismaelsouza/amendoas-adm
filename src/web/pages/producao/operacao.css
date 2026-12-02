@@ -1,0 +1,21 @@
+.fluxo-producao, .fluxo-producao form, .fluxo-historico, .fluxo-historico article {
+  display: grid;
+  gap: .9rem;
+  min-width: 0;
+}
+.fluxo-producao > .panel { margin: 0; }
+.fluxo-producao :is(h2, h3, p) { margin-block: 0; }
+.fluxo-producao .table-panel { margin-block: .5rem; }
+.fluxo-producao th small { display: block; font-weight: 500; }
+.fluxo-campos { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.fluxo-linha { padding-block: .75rem; border-top: 1px solid var(--border); }
+.fluxo-grupo { border: 1px solid var(--border); padding: .75rem; border-radius: var(--radius); }
+.fluxo-grupo legend { padding-inline: .35rem; font-weight: 700; }
+.fluxo-producao summary { cursor: pointer; font-weight: 700; }
+.fluxo-producao details[open] > summary { margin-bottom: .65rem; }
+.fluxo-registro { border-inline-start: .25rem solid var(--green); }
+.fluxo-registro > summary .etiqueta { margin-inline-start: .5rem; }
+.fluxo-pendente { border-inline-start: .25rem solid #916512; }
+.fluxo-pendente button { margin-top: .65rem; }
+.fluxo-historico h3 { font-size: 1rem; }
+.fluxo-historico ul { margin-block: 0; padding-inline-start: 1.4rem; }

@@ -2,13 +2,13 @@ import * as v from 'valibot';
 import { dataIso, id, quantidade, texto, unidadeSchema } from './pilot.js';
 
 
-const validade = v.pipe(v.string(), v.regex(/^[1-9]\d{3}-\d{2}-\d{2}$/), v.check((value) => {
+export const validade = v.pipe(v.string(), v.regex(/^[1-9]\d{3}-\d{2}-\d{2}$/), v.check((value) => {
   const data = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(data.getTime()) && data.toISOString().slice(0, 10) === value;
 }));
-const codigo = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80));
+export const codigoLote = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80));
 const entradaId = v.pipe(v.string(), v.uuid(), v.toLowerCase());
-const loteSchema = v.strictObject({ codigo, validade, quantidade });
+const loteSchema = v.strictObject({ codigo: codigoLote, validade, quantidade });
 export const entradaEstoqueSchema = v.strictObject({
   entradaId,
   apresentacaoId: id,
@@ -29,7 +29,7 @@ export const apresentacoesEstoqueSchema = v.object({
 });
 export type ApresentacoesEstoque = v.InferOutput<typeof apresentacoesEstoqueSchema>;
 
-const saldo = v.pipe(v.string(), v.regex(/^\d+(\.\d{3})?$/));
+export const saldo = v.pipe(v.string(), v.regex(/^\d+(\.\d{3})?$/));
 export const saldosEstoqueSchema = v.object({
   totalFisico: saldo, totalDisponivel: saldo,
   validades: v.array(v.object({ validade, fisico: saldo, disponivel: saldo, vencida: v.boolean() })),
