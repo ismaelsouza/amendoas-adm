@@ -6,6 +6,7 @@ import { lerItensParaDespacho, pendenteDeDespacho } from './dispatch-balance.js'
 import type { ItemPedido } from './dispatch-balance.js';
 import { isDuplicate } from './orders.js';
 import { formatar, milesimos } from './quantities.js';
+import { consultarRotaPlanejada, vincularRotaARemessa } from './rotas.js';
 import { dataLocal } from './stock.js';
 
 type ItemExpedicao = Expedicao['itens'][number];
@@ -16,7 +17,8 @@ type Lote = {
 type Origem = { origemId: number | null; validadeOrigem: string | null };
 type ConfirmacaoSaida = { saidaId: string; numero: number };
 type RegistroSaida = { success: true; criado: boolean; data: ConfirmacaoSaida }
-  | { success: false; error: 'pedido' | 'naoConfirmado' | 'lote' | 'modalidade' | 'quantidade' | 'pendente' | 'saldo' | 'conflito' | 'concorrencia' };
+  | { success: false; error: 'pedido' | 'naoConfirmado' | 'lote' | 'modalidade' | 'quantidade' | 'pendente' | 'saldo' | 'conflito'
+    | 'concorrencia' | 'rotaMudou' | 'rotaModalidade' };
 
 async function lerRemessas(conexao: PoolConnection, pedidoNumero: number): Promise<Remessa[]> {
   const remessas = await conexao.query<Omit<Remessa, 'lotes'>[]>(
@@ -88,11 +90,13 @@ export async function consultarExpedicao(db: Pool, pedidoNumero: number, agora: 
        ORDER BY l.apresentacao_id, l.validade, l.codigo, l.id`, [pedidoNumero, dataLocal(agora)],
     );
     const saidas = await lerRemessas(conexao, pedidoNumero);
+    const rotaPlanejada = await consultarRotaPlanejada(conexao, pedidoNumero);
     await conexao.commit();
     const porApresentacao = Map.groupBy(lotes, (lote) => lote.apresentacaoId);
     return {
       pedidoNumero, retiradaImediata: Boolean(pedido.retiradaImediata), saidas,
       itens: itens.map((item) => montarItem(item, porApresentacao.get(item.apresentacaoId) ?? [])),
+      ...(rotaPlanejada && { rotaPlanejada }),
     };
   } catch (error) {
     await conexao.rollback();
@@ -117,10 +121,10 @@ async function recuperarConfirmacao(
 export async function registrarSaida(
   db: Pool, usuario: Usuario, pedidoNumero: number, saida: SaidaEstoque, agora: () => Date,
 ): Promise<RegistroSaida> {
-  const { saidaId, modalidade } = saida;
+  const { saidaId, modalidade, rotaNumero, rotaVersao } = saida;
   const linhas = saida.lotes.map(({ loteId, quantidade }) => ({ loteId, quantidade: formatar(milesimos(quantidade), 'kg') }))
     .sort((a, b) => a.loteId - b.loteId);
-  const conteudo = createHash('sha256').update(JSON.stringify({ pedidoNumero, modalidade, linhas })).digest('hex');
+  const conteudo = createHash('sha256').update(JSON.stringify({ pedidoNumero, modalidade, linhas, rotaNumero, rotaVersao })).digest('hex');
   const conexao = await db.getConnection();
   try {
     await conexao.beginTransaction();
@@ -154,6 +158,11 @@ export async function registrarSaida(
     if (recuperada) return recuperada;
     if (pedido.aguardaConfirmacao) return { success: false, error: 'naoConfirmado' };
     if (pedido.retiradaImediata && modalidade !== 'retirada') return { success: false, error: 'modalidade' };
+    if (rotaNumero !== undefined && modalidade !== 'frota_propria') return { success: false, error: 'rotaModalidade' };
+    const rota = modalidade === 'frota_propria' ? await consultarRotaPlanejada(conexao, pedidoNumero) : undefined;
+    if ((rotaNumero !== undefined && rotaNumero !== rota?.numero) || (rotaVersao !== undefined && rotaVersao !== rota?.versao)) {
+      return { success: false, error: 'rotaMudou' };
+    }
 
     const itens = new Map((await lerItensParaDespacho(conexao, pedidoNumero)).map((item) => [item.apresentacaoId, item]));
     const lotes = await conexao.query<Omit<Lote, 'codigo'>[]>(
@@ -193,6 +202,7 @@ export async function registrarSaida(
       await conexao.query('INSERT INTO itens_saida_estoque (saida_numero, lote_id, quantidade) VALUES (?, ?, ?)',
         [numero, loteId, quantidade]);
     }
+    if (rota) await vincularRotaARemessa(conexao, rota.numero, numero);
     return { success: true, criado: true, data: { saidaId, numero } };
   }
 }

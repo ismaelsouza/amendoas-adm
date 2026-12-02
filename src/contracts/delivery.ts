@@ -9,18 +9,26 @@ const recebimentoId = v.pipe(v.string(), v.uuid(), v.toLowerCase());
 const motivo = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(240));
 const conferencia = v.picklist(['sem_ressalvas', 'divergencia_esclarecida']);
 const linha = { apresentacaoId: id, recebida: quantidade, recusada: quantidade };
+const itensRecebimento = v.pipe(v.array(v.strictObject({ ...linha, motivo: v.exactOptional(motivo), repor: v.exactOptional(v.boolean()) })),
+  v.minLength(1), v.maxLength(100), v.check((itens) => new Set(itens.map((item) => item.apresentacaoId)).size === itens.length));
 export const recebimentoSchema = v.strictObject({
   recebimentoId, conferencia: v.exactOptional(conferencia),
-  itens: v.pipe(v.array(v.strictObject({ ...linha, motivo: v.exactOptional(motivo), repor: v.exactOptional(v.boolean()) })),
-    v.minLength(1), v.maxLength(100), v.check((itens) => new Set(itens.map((item) => item.apresentacaoId)).size === itens.length)),
+  itens: itensRecebimento,
 });
+export const recebimentoRotaSchema = v.strictObject({ recebimentoId, itens: itensRecebimento });
 export type Recebimento = v.InferOutput<typeof recebimentoSchema>;
+export type RecebimentoRota = v.InferOutput<typeof recebimentoRotaSchema>;
 export const confirmacaoRecebimentoSchema = v.object({ recebimentoId, numero: id });
 const produto = { apresentacaoId: id, apresentacao: texto, unidade: unidadeSchema };
+const itemRegistrado = { ...linha, motivo: v.nullable(motivo), repor: v.boolean() };
+export const recebimentoRotaRegistradoSchema = v.object({
+  numero: id, confirmadoEm: dataIso, itens: v.array(v.object(itemRegistrado)),
+});
+export type RecebimentoRotaRegistrado = v.InferOutput<typeof recebimentoRotaRegistradoSchema>;
 const registro = v.object({
   numero: id, responsavel: texto, confirmadoEm: dataIso, conferencia: v.nullable(conferencia),
   itens: v.array(v.object({
-    ...linha, motivo: v.nullable(motivo), repor: v.boolean(),
+    ...itemRegistrado,
     subtotalCentavos: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   })),
 });

@@ -3,6 +3,7 @@ import type { Pool } from 'mariadb';
 import { openDb } from './config.js';
 import { migrarFracionamento } from './fracionamento.js';
 import { migrarMateriais } from './materiais.js';
+import { migrarRotas } from './rotas.js';
 import { migrarPerfisDoPiloto } from './perfis.js';
 
 const tables = [
@@ -261,6 +262,7 @@ export async function initDb(db: Pool): Promise<void> {
   await migrarPerfisDoPiloto(db);
   await migrarMateriais(db);
   await migrarFracionamento(db);
+  await migrarRotas(db);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

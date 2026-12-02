@@ -1,10 +1,16 @@
 # Casa das Amêndoas
 
+## Rotas da frota própria
+
+Em 02/12/2026, Ismael [confirmou a regra da ADM #65](https://github.com/ismaelsouza/amendoas-adm/issues/65#issuecomment-7343281304), registrada na [spec #55](https://github.com/ismaelsouza/amendoas-adm/issues/55). Cada atribuição planejada vale para uma saída e não reserva estoque. A Logística pode trocar o entregador até a confirmação da saída física. A confirmação fixa o vínculo com a remessa e bloqueia alterações. Uma saída parcial deixa o saldo disponível para outro planejamento. Agrupamento de pedidos e ordem de paradas seguem fora deste recorte.
+
+A [ADM #66](https://github.com/ismaelsouza/amendoas-adm/issues/66) usa o recebimento existente por remessa. A conta de Entregador registra apenas a remessa de frota própria que lhe foi atribuída e que já saiu. A confirmação preserva a autoria e a data. O reenvio recupera o registro original, e uma confirmação concorrente pelo ADM ou app não o sobrescreve. Recusar não devolve mercadoria ao estoque. O vendedor continua consultando o recebimento no acompanhamento do pedido.
+
 ## Produção no MVP 2
 
 A [spec ADM #56](https://github.com/ismaelsouza/amendoas-adm/issues/56) reúne as decisões confirmadas para **Demanda e saldos**, **Materiais** e **Fracionamentos**. Em 02/12/2026, Ismael autorizou a implementação das ADMs [#63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e [#64](https://github.com/ismaelsouza/amendoas-adm/issues/64) em DSV. O Administrador identifica os materiais em Produtos. Estoque reaproveita o saldo do depósito e conta separadamente o que já está na Produção. A solicitação só movimenta a quantidade que Estoque confirma como entregue. O fracionamento baixa o granel da Produção por lote, incluindo a perda informada, e conserva o código da etiqueta. A chefia encaminha o lançamento. Estoque confirma a quantidade apta dentro da validade antes de liberá-la para despacho.
 
-Os resultados da publicação ficam nas duas Issues e no Essentials privado. A próxima frente, [ADM #65](https://github.com/ismaelsouza/amendoas-adm/issues/65), aguarda a decisão de vínculo entre a rota planejada e a remessa e o que pode mudar após a saída física.
+Os resultados da publicação ficam nas duas Issues e no Essentials privado.
 
 ## Estado em 30/11/2026
 

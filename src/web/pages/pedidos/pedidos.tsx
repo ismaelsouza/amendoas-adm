@@ -12,6 +12,7 @@ import { CorrecoesDoPedido } from './correcoes.js';
 import { EntregasPedido } from './entregas.js';
 import { PedidoBalcao, recuperarPedidoBalcao } from './pedido-balcao.js';
 import { SaidaPedido } from './saida.js';
+import { RotasDoPedido } from './rotas.js';
 import { dinheiro } from './valor.js';
 
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
@@ -23,6 +24,7 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
   const podeRegistrar = permite(perfis, 'web', 'registrarBalcao') && permite(perfis, 'web', 'consultarCadastrosBalcao');
   const podeConsultar = permite(perfis, 'web', 'consultarPedidos');
   const podeExpedir = permite(perfis, 'web', 'consultarSaida');
+  const podeAtribuirRotas = permite(perfis, 'web', 'atribuirRotas');
   const podeConfirmar = permite(perfis, 'web', 'confirmarCampo');
   const podeVerCorrecoes = permite(perfis, 'web', 'consultarCorrecoes');
   const podeVerEntregas = permite(perfis, 'web', 'consultarEntregas');
@@ -34,7 +36,7 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
   const [novo, setNovo] = useState(() => podeRegistrar && recuperarPedidoBalcao(usuarioId) !== null);
   const [selecionado, setSelecionado] = useState<number | null>(null);
   const [versaoFaltas, setVersaoFaltas] = useState(0);
-  const [painel, setPainel] = useState<{ pedido: number; tipo: 'saida' | 'entregas' | 'correcoes' } | null>(null);
+  const [painel, setPainel] = useState<{ pedido: number; tipo: 'saida' | 'entregas' | 'correcoes' | 'rotas' } | null>(null);
   const [confirmando, setConfirmando] = useState<number | null>(null);
   const [erroConfirmacao, setErroConfirmacao] = useState('');
 
@@ -144,6 +146,8 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
           {pedidos.map((pedido) => {
             const aberto = selecionado === pedido.numero;
             const saidaAberta = painel?.pedido === pedido.numero && painel.tipo === 'saida';
+            const rotasAbertas = painel?.pedido === pedido.numero && painel.tipo === 'rotas';
+            const podeAbrirRotas = podeAtribuirRotas && !pedido.retiradaImediata && !pedido.aguardaConfirmacao;
             const entregasAbertas = painel?.pedido === pedido.numero && painel.tipo === 'entregas';
             const correcoesAbertas = painel?.pedido === pedido.numero && painel.tipo === 'correcoes';
             return <details key={pedido.numero} className="pedido" open={aberto} hidden={emDetalhe && !aberto}>
@@ -199,6 +203,10 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
                     onClick={() => setPainel(saidaAberta ? null : { pedido: pedido.numero, tipo: 'saida' })}>
                     {saidaAberta ? 'Fechar saída' : 'Saída física'}
                   </button>}
+                  {podeAbrirRotas && <button type="button" className="secondary" aria-expanded={rotasAbertas}
+                    onClick={() => setPainel(rotasAbertas ? null : { pedido: pedido.numero, tipo: 'rotas' })}>
+                    {rotasAbertas ? 'Fechar rotas' : 'Rotas da frota própria'}
+                  </button>}
                   {podeVerEntregas && <button type="button" className="secondary" aria-expanded={entregasAbertas}
                     onClick={() => setPainel(entregasAbertas ? null : { pedido: pedido.numero, tipo: 'entregas' })}>
                     {entregasAbertas ? 'Fechar entregas' : 'Entregas'}
@@ -210,6 +218,7 @@ export function Pedidos({ usuarioId, perfis, cadastros }: {
                 </div>
                 {podeExpedir && !pedido.aguardaConfirmacao && saidaAberta && <SaidaPedido pedidoNumero={pedido.numero}
                   usuarioId={usuarioId} retiradaImediata={pedido.retiradaImediata} podeRegistrar={permite(perfis, 'web', 'registrarSaida')} />}
+                {podeAbrirRotas && rotasAbertas && <RotasDoPedido pedidoNumero={pedido.numero} />}
                 {entregasAbertas && podeVerEntregas && <EntregasPedido pedidoNumero={pedido.numero}
                   usuarioId={usuarioId} perfis={perfis} />}
                 {correcoesAbertas && podeVerCorrecoes && <CorrecoesDoPedido pedido={pedido.numero}

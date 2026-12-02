@@ -96,7 +96,10 @@ export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata, podeReg
         const quantidade = quantidades[loteId]?.trim().replace(',', '.');
         return quantidade && !/^0+(?:\.0+)?$/.test(quantidade) ? [{ loteId, quantidade }] : [];
       }));
-      const dados = safeParse(saidaEstoqueSchema, { saidaId: crypto.randomUUID(), modalidade, lotes });
+      const rota = modalidade === 'frota_propria' ? expedicao?.rotaPlanejada : undefined;
+      const dados = safeParse(saidaEstoqueSchema, { saidaId: crypto.randomUUID(), modalidade, lotes,
+        ...(rota && { rotaNumero: rota.numero, rotaVersao: rota.versao }),
+      });
       if (!dados.success) {
         setErro('Informe a modalidade e uma quantidade válida em pelo menos um lote.');
         return;
@@ -163,6 +166,9 @@ export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata, podeReg
               {modalidadesSaida.map((opcao) => <option key={opcao} value={opcao}>{modalidades[opcao]}</option>)}
             </select>
           </label>
+          {modalidade === 'frota_propria' && expedicao?.rotaPlanejada && <p>
+            <strong>Rota planejada nº {expedicao.rotaPlanejada.numero}</strong> · {expedicao.rotaPlanejada.entregador} · {expedicao.rotaPlanejada.destino}
+          </p>}
           {disponiveis.map((item) => <div className="table-panel" key={item.apresentacaoId}>
             <h3>{item.apresentacao}</h3>
             <table aria-label={`Lotes disponíveis de ${item.apresentacao}`}>

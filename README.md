@@ -30,6 +30,14 @@ As ADMs [#59](https://github.com/ismaelsouza/amendoas-adm/issues/59), [#60](http
 
 As ADMs [#63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e [#64](https://github.com/ismaelsouza/amendoas-adm/issues/64) acrescentam saldos da Produção, solicitações, entregas e fracionamentos. A migração usa `ALTER` e `INDEX` no estoque e `CREATE` e `REFERENCES` para as tabelas novas. Ela conserva os identificadores e saldos dos lotes existentes. Depois de registrar materiais de uso interno ou iniciar a operação de Produção, use uma imagem compatível em caso de contingência. Uma versão anterior pode expor materiais no catálogo de venda e não apresenta os saldos da Produção.
 
+### Rotas da frota própria · ADM #65
+
+No ADM, conceda à Logística **Consultar pedidos** e **Atribuir rotas da frota própria** em **Perfis e permissões**. Administrador já tem essas ações. Em **Pedidos → Rotas da frota própria**, selecione uma conta ativa com perfil Entregador e indique o destino. Estoque continua confirmando a saída física. Uma saída de frota própria vincula a rota planejada à remessa na mesma transação da baixa. A Logística pode trocar o entregador antes da saída e planejar outra rota para o saldo restante.
+
+No canal app, `POST /api/v1/sessao/app` aceita contas de Entregador. O token dá acesso à lista `GET /api/v1/entregador/rotas` e ao detalhe `GET /api/v1/entregador/rotas/:numero` somente para atribuições da própria conta. O detalhe planejado informa `pendente` e `disponivel`; após o despacho, informa `remessaNumero`, `despachada` por apresentação e o recebimento confirmado, quando houver. A migração cria `rotas_frota` com `CREATE` e `REFERENCES`; as remessas antigas continuam com seus dados originais.
+
+A [ADM #66](https://github.com/ismaelsouza/amendoas-adm/issues/66) acrescenta `POST /api/v1/entregador/rotas/:numero/recebimento`. Envie `recebimentoId` com UUID e `itens` com `apresentacaoId`, `recebida`, `recusada` e, na recusa, `motivo` e `repor` opcional. O detalhe da rota recupera o resultado se a resposta se perder. O ADM e o app registram no mesmo histórico por remessa; o recebimento não movimenta estoque. O proxy público do app deve encaminhar somente a lista, o detalhe e o recebimento do Entregador sob `/api-amendoas-adm`. O host do ADM não encaminha o prefixo `/api/v1/entregador`.
+
 ### Login web com reCAPTCHA v3 · ADM #23
 
 Cadastre o domínio do painel no [console do Google](https://www.google.com/recaptcha/admin/create) e configure `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` e `RECAPTCHA_HOSTNAMES` no ambiente do ADM. Em DSV, use uma chave própria para `amendoas-adm-dsv.homologacao-app.com.br` no arquivo `/etc/amendoas/adm-dsv.env`. Informe apenas os hostnames, separados por vírgula quando houver mais de um. `RECAPTCHA_MIN_SCORE` é opcional e usa `0.5` por padrão. Guarde a chave secreta fora do Git.

@@ -41,26 +41,30 @@ const producao = { consultarDemandaProducao: operacao, ...materiais, solicitarMa
 const deposito = { ...materiais, registrarContagemMaterial: operacao, entregarMateriais: operacao,
   ...consultaFracionamento, conferirFracionamento: operacao };
 const chefia = { encaminharFracionamento: operacao };
+const logistica = { atribuirRotas: operacao };
+const entregasAtribuidas = { consultarRotasAtribuidas: proprio, confirmarRecebimentoRota: proprio };
 const campo = {
   consultarCadastrosCampo: operacao, cadastrarClienteCampo: operacao, registrarCampo: operacao,
   consultarPedidos: proprio, consultarEntregas: proprio, consultarCorrecoes: proprio, solicitarCorrecao: proprio,
 };
 export type Escopo = 'operacao' | 'proprio' | 'retirada';
 export type Acao = keyof typeof pedidos | keyof typeof vendaBalcao | keyof typeof estoque
-  | keyof typeof aprovacoes | keyof typeof gestao | keyof typeof campo | keyof typeof producao | keyof typeof deposito | keyof typeof chefia;
+  | keyof typeof aprovacoes | keyof typeof gestao | keyof typeof campo | keyof typeof producao | keyof typeof deposito | keyof typeof chefia
+  | keyof typeof logistica | keyof typeof entregasAtribuidas;
 type Permissao = { acao: Acao; escopo: Escopo };
 const permissoes: Record<PerfilInicial, Partial<Record<Acao, { escopo: Escopo }>>> = {
-  administrador: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao, ...deposito, ...chefia },
+  administrador: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao, ...deposito, ...chefia, ...logistica },
   gerente: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes },
   estoque: { ...pedidos, ...estoque, ...deposito },
   balcao: { ...pedidos, ...vendaBalcao },
   vendedor: campo,
   financeiro: {},
   producao,
-  entregador: {},
+  entregador: entregasAtribuidas,
 };
 
-const todasAsAcoes = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...campo, ...producao, ...deposito, ...chefia };
+const todasAsAcoes = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...campo, ...producao, ...deposito, ...chefia,
+  ...logistica, ...entregasAtribuidas };
 const acoes = Object.keys(todasAsAcoes).filter((acao): acao is Acao => Object.hasOwn(todasAsAcoes, acao));
 const escopoSchema = v.picklist(['operacao', 'proprio', 'retirada']);
 export const permissoesSchema = v.pipe(v.array(v.strictObject({ acao: v.picklist(acoes), escopo: escopoSchema })),
@@ -70,8 +74,9 @@ export const acessoPerfilSchema = v.object({
 });
 export type AcessoPerfil = v.InferOutput<typeof acessoPerfilSchema>;
 
-const reservadas = new Set<Acao>(['gerirUsuarios', 'confirmarCampo', 'aprovarCorrecao', 'cancelarPendente']);
-const web = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao, ...deposito, ...chefia };
+const reservadas = new Set<Acao>(['gerirUsuarios', 'confirmarCampo', 'aprovarCorrecao', 'cancelarPendente',
+  'consultarRotasAtribuidas', 'confirmarRecebimentoRota']);
+const web = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao, ...deposito, ...chefia, ...logistica };
 
 export function acessoInicial(codigo: Perfil): AcessoPerfil | undefined {
   const inicial = codigosDosPerfis.find((valor) => valor === codigo);
@@ -126,6 +131,9 @@ export const nomesDasAcoes: Record<Acao, string> = {
   lancarFracionamento: 'Lançar fracionamento',
   encaminharFracionamento: 'Encaminhar lote da Produção',
   conferirFracionamento: 'Confirmar entrada de produto acabado',
+  atribuirRotas: 'Atribuir rotas da frota própria',
+  consultarRotasAtribuidas: 'Consultar as próprias rotas de entrega',
+  confirmarRecebimentoRota: 'Confirmar o recebimento das próprias remessas',
 };
 
 export const nomesDosEscopos: Record<Escopo, string> = {

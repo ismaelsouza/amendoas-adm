@@ -11,7 +11,7 @@ import type { Acao, Canal, Escopo } from '../contracts/acesso.js';
 import { cancelarSaldoSchema } from '../contracts/cancellations.js';
 import { cabecalhoUploadFoto, consultaProdutosSchema, editarProdutoSchema, limiteFotoBytes, novoProdutoSchema } from '../contracts/catalogo.js';
 import { solicitarCorrecaoSchema } from '../contracts/corrections.js';
-import { recebimentoSchema } from '../contracts/delivery.js';
+import { recebimentoRotaSchema, recebimentoSchema } from '../contracts/delivery.js';
 import { saidaEstoqueSchema } from '../contracts/dispatch.js';
 import { cnpjSchema, novoClienteCampoSchema } from '../contracts/field-customers.js';
 import { loginWebSchema } from '../contracts/login-web.js';
@@ -21,6 +21,7 @@ import {
 } from '../contracts/pilot.js';
 import type { Ambiente, UsuarioComPerfis } from '../contracts/pilot.js';
 import { devolucaoSchema } from '../contracts/returns.js';
+import { criarRotaSchema, editarRotaSchema } from '../contracts/rotas.js';
 import { entradaEstoqueSchema } from '../contracts/stock.js';
 import {
   alterarUsuario, consultarHistoricoDeAtribuicoes, consultarSessao, criarSessao, criarUsuario, encerrarSessao,
@@ -29,7 +30,7 @@ import {
 import { registrarCancelamento } from './cancellations.js';
 import { cadastrarProduto, editarProduto, listarProdutos } from './catalogo.js';
 import { aprovarCorrecao, consultarCorrecoes, solicitarCorrecao } from './corrections.js';
-import { consultarEntregas, registrarRecebimento, resumoParaVendedor } from './delivery.js';
+import { consultarEntregas, registrarRecebimento, registrarRecebimentoDaRota, resumoParaVendedor } from './delivery.js';
 import { consultarExpedicao, registrarSaida } from './dispatch.js';
 import { consultarDemandaProducao, consultarFaltasParaDespacho } from './dispatch-balance.js';
 import { contagemMaterialSchema, entregarMateriaisSchema, solicitarMateriaisSchema } from '../contracts/materiais.js';
@@ -47,6 +48,7 @@ import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-pr
 import { confirmarPedidoCampo, consultarPedidoDoVendedor, isDuplicate, listarCadastros, listarPedidos, listarPedidosDoVendedor, registrarPedido } from './orders.js';
 import { consultarPerfil, historicoPerfil, listarPerfis, salvarPerfil } from './perfis.js';
 import { consultarDevolucoes, registrarDevolucao } from './returns.js';
+import { consultarRotaDoEntregador, consultarRotasPedido, criarRota, editarRota, listarEntregadores, listarRotasDoEntregador } from './rotas.js';
 import type { Recaptcha } from './recaptcha.js';
 import { consultarImpactoPerfil, mudarSituacaoConta, mudarSituacaoPerfil } from './situacao-acessos.js';
 import { consultarEntrada, consultarSaldos, listarApresentacoesEstoque, registrarEntrada } from './stock.js';
@@ -116,6 +118,38 @@ function responderCorrecao(res: Response, r: Awaited<ReturnType<typeof solicitar
     case 'cancelamento': return erro(res, 409, 'A nova quantidade seria menor que o saldo já cancelado.');
     case 'conflito': return erro(res, 409, 'Atualize o pedido e confira o histórico de correções.');
     case 'autoria': return erro(res, 403, 'A correção precisa ser aprovada por outra pessoa com o perfil exigido.');
+  }
+}
+
+function responderRota(res: Response, resultado: Awaited<ReturnType<typeof criarRota>>): void {
+  if (typeof resultado !== 'string') {
+    res.status(resultado.criada ? 201 : 200).json({ numero: resultado.numero });
+    return;
+  }
+  switch (resultado) {
+    case 'pedido': return erro(res, 404, 'Pedido não encontrado.');
+    case 'rota': return erro(res, 404, 'Rota não encontrada neste pedido.');
+    case 'modalidade': return erro(res, 422, 'Só saídas de frota própria podem receber uma rota.');
+    case 'entregador': return erro(res, 422, 'Selecione uma conta ativa com o perfil Entregador.');
+    case 'conflito': return erro(res, 409, 'Este identificador já foi usado em outro planejamento.');
+    case 'planejada': return erro(res, 409, 'Já existe uma rota planejada para a próxima saída deste pedido.');
+    case 'semPendente': return erro(res, 409, 'O pedido precisa estar confirmado e ter saldo pendente de despacho.');
+    case 'despachada': return erro(res, 409, 'A rota já está vinculada a uma remessa e não pode ser alterada.');
+  }
+}
+
+function responderRecebimento(res: Response, resultado: Awaited<ReturnType<typeof registrarRecebimento>>, canal: Canal): void {
+  if (resultado.success) {
+    res.status(resultado.criado ? 201 : 200).json(resultado.data);
+    return;
+  }
+  switch (resultado.error) {
+    case 'remessa': return erro(res, 404, canal === 'web' ? 'Remessa não encontrada neste pedido.' : 'Rota não encontrada.');
+    case 'perfil': return erro(res, 403, canal === 'web' ? 'O balcão só confirma recebimentos de retiradas.' : 'Seu perfil não pode confirmar este recebimento.');
+    case 'itens': return erro(res, 422, 'Para cada item, informe o total recebido e o recusado, que devem somar o despachado. Informe o motivo de cada recusa.');
+    case 'conferencia': return erro(res, 422, 'Confira o comprovante e esclareça qualquer ressalva antes de confirmar a transportadora.');
+    case 'conflito': return erro(res, 409, 'Não foi possível confirmar. Atualize e confira se o recebimento já está no histórico.');
+    case 'naoDespachada': return erro(res, 409, 'O Estoque precisa confirmar a saída física antes do recebimento.');
   }
 }
 
@@ -197,7 +231,9 @@ export function createApp(db: Pool, {
         res.json(sessao.usuario);
       } else {
         const { id, nome, login } = sessao.usuario;
-        res.json({ token: sessao.token, usuario: { id, nome, login, perfil: 'vendedor' } });
+        const soEntrega = sessao.usuario.acessos.every(({ codigo, permissoes }) => codigo === 'entregador' || permissoes.length === 0);
+        const perfil = soEntrega ? 'entregador' : 'vendedor';
+        res.json({ token: sessao.token, usuario: { id, nome, login, perfil } });
       }
     });
     api.delete('/sessao/' + canal, async (req, res) => {
@@ -405,6 +441,56 @@ export function createApp(db: Pool, {
     });
   }
 
+  api.get('/rotas/entregadores', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'atribuirRotas')) res.json(await listarEntregadores(db));
+  });
+  api.get('/pedidos/:numero/rotas', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'atribuirRotas')) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
+    const rotas = await consultarRotasPedido(db, numero.output);
+    if (!rotas) return erro(res, 404, 'Pedido não encontrado.');
+    res.json(rotas);
+  });
+  api.post('/pedidos/:numero/rotas', async (req, res) => {
+    const operador = await autorizar(req, res, 'web', 'atribuirRotas');
+    if (!operador) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const dados = v.safeParse(criarRotaSchema, req.body);
+    if (!numero.success || !dados.success) return erro(res, 400, 'Confira o pedido, o entregador e o destino.');
+    responderRota(res, await criarRota(db, numero.output, operador.id, dados.output, agora()));
+  });
+  api.patch('/pedidos/:numero/rotas/:rota', async (req, res) => {
+    const operador = await autorizar(req, res, 'web', 'atribuirRotas');
+    if (!operador) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const rota = v.safeParse(validarId, req.params.rota);
+    const dados = v.safeParse(editarRotaSchema, req.body);
+    if (!numero.success || !rota.success || !dados.success) return erro(res, 400, 'Confira o pedido, a rota, o entregador e o destino.');
+    responderRota(res, await editarRota(db, numero.output, rota.output, operador.id, dados.output, agora()));
+  });
+  api.get('/entregador/rotas', async (req, res) => {
+    const entregador = await autorizar(req, res, 'app', 'consultarRotasAtribuidas', 'proprio');
+    if (entregador) res.json(await listarRotasDoEntregador(db, entregador.id));
+  });
+  api.get('/entregador/rotas/:rota', async (req, res) => {
+    const entregador = await autorizar(req, res, 'app', 'consultarRotasAtribuidas', 'proprio');
+    if (!entregador) return;
+    const numero = v.safeParse(validarId, req.params.rota);
+    if (!numero.success) return erro(res, 400, 'Confira o número da rota.');
+    const rota = await consultarRotaDoEntregador(db, entregador.id, numero.output, agora());
+    if (!rota) return erro(res, 404, 'Rota não encontrada.');
+    res.json(rota);
+  });
+  api.post('/entregador/rotas/:rota/recebimento', async (req, res) => {
+    const entregador = await autorizar(req, res, 'app', 'confirmarRecebimentoRota', 'proprio');
+    if (!entregador) return;
+    const rota = v.safeParse(validarId, req.params.rota);
+    const dados = v.safeParse(recebimentoRotaSchema, req.body);
+    if (!rota.success || !dados.success) return erro(res, 400, 'Confira a rota e os dados do recebimento.');
+    responderRecebimento(res, await registrarRecebimentoDaRota(db, entregador, rota.output, dados.output, agora), 'app');
+  });
+
   api.get('/pedidos/:numero/saidas', async (req, res) => {
     if (!await autorizar(req, res, 'web', 'consultarSaida')) return;
     const numero = v.safeParse(validarId, req.params.numero);
@@ -434,6 +520,8 @@ export function createApp(db: Pool, {
       case 'saldo': return erro(res, 409, 'Um lote venceu ou não tem saldo suficiente. Atualize o pedido e confira a saída.');
       case 'conflito': return erro(res, 409, 'O identificador já pertence a outra saída.');
       case 'concorrencia': return erro(res, 409, 'Houve outra movimentação ao mesmo tempo. Atualize o pedido e confira a saída.');
+      case 'rotaMudou': return erro(res, 409, 'A rota para esta saída mudou. Atualize a sugestão e confira a atribuição.');
+      case 'rotaModalidade': return erro(res, 422, 'Só saídas de frota própria podem vincular uma rota.');
     }
   });
 
@@ -486,18 +574,7 @@ export function createApp(db: Pool, {
     const saida = v.safeParse(validarId, req.params.saida);
     const dados = v.safeParse(recebimentoSchema, req.body);
     if (!numero.success || !saida.success || !dados.success) return erro(res, 400, 'Confira a remessa e os dados do recebimento.');
-    const resultado = await registrarRecebimento(db, usuario, numero.output, saida.output, dados.output, agora);
-    if (resultado.success) {
-      res.status(resultado.criado ? 201 : 200).json(resultado.data);
-      return;
-    }
-    switch (resultado.error) {
-      case 'remessa': return erro(res, 404, 'Remessa não encontrada neste pedido.');
-      case 'perfil': return erro(res, 403, 'O balcão só confirma recebimentos de retiradas.');
-      case 'itens': return erro(res, 422, 'Para cada item, informe o total recebido e o recusado, que devem somar o despachado. Informe o motivo de cada recusa.');
-      case 'conferencia': return erro(res, 422, 'Confira o comprovante e esclareça qualquer ressalva antes de confirmar a transportadora.');
-      case 'conflito': return erro(res, 409, 'Não foi possível confirmar. Atualize e confira se o recebimento já está no histórico.');
-    }
+    responderRecebimento(res, await registrarRecebimento(db, usuario, numero.output, saida.output, dados.output, agora), 'web');
   });
 
   api.get('/pedidos/:numero/saidas/:saida/devolucoes', async (req, res) => {
