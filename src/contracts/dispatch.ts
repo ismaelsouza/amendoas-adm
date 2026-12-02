@@ -16,7 +16,9 @@ export const confirmacaoSaidaSchema = v.object({ saidaId, numero: id });
 const saldo = v.pipe(v.string(), v.regex(/^\d+(\.\d{3})?$/));
 const validade = v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/));
 const produto = { apresentacaoId: id, apresentacao: texto, unidade: unidadeSchema };
-const lote = { loteId: id, codigo: texto, validade };
+const lote = { loteId: id, codigo: texto, validade,
+  origem: v.exactOptional(v.object({ loteId: id, validade })),
+};
 const itemExpedicao = v.object({
   ...produto, pedida: saldo, despachada: saldo, pendente: saldo, disponivel: saldo,
   lotes: v.array(v.object({ ...lote, disponivel: saldo, sugerida: saldo })),

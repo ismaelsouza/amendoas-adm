@@ -41,7 +41,7 @@ export const historicoDeAtribuicoesSchema = v.object({
   situacoes: v.array(v.object({ autorId: id, autor: texto, quando: dataIso, ativo: v.boolean(), perfis: perfisSchema })),
   proximoAntesDe: v.nullable(id),
 });
-export const unidadeSchema = v.picklist(['pacote', 'caixa', 'kg']);
+export const unidadeSchema = v.picklist(['pacote', 'caixa', 'kg', 'unidade']);
 export const quantidade = v.pipe(v.string(), v.regex(/^\d{1,6}(\.\d{1,3})?$/), v.check((value) => Number(value) > 0));
 export const preco = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(999_999_999));
 const itemEnvio = v.strictObject({ apresentacaoId: id, quantidade, precoUnitarioCentavos: preco });

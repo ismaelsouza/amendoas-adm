@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { id, preco, texto, unidadeSchema } from './pilot.js';
+import { tipoMaterialSchema } from './materiais.js';
 
 const estoqueMinimoSchema = v.pipe(v.string(), v.regex(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/));
 export function minimoCompativel(estoqueMinimo: string | undefined, unidade: v.InferOutput<typeof unidadeSchema>): boolean {
@@ -7,7 +8,10 @@ export function minimoCompativel(estoqueMinimo: string | undefined, unidade: v.I
 }
 const novaApresentacaoSchema = v.pipe(v.strictObject({
   nome: texto, unidade: unidadeSchema, precoPadraoCentavos: preco, estoqueMinimo: v.exactOptional(estoqueMinimoSchema),
-}), v.forward(v.check(({ estoqueMinimo, unidade }) => minimoCompativel(estoqueMinimo, unidade)), ['estoqueMinimo']));
+  tipoMaterial: v.exactOptional(tipoMaterialSchema), usoInterno: v.exactOptional(v.literal(true)),
+}), v.forward(v.check(({ estoqueMinimo, unidade }) => minimoCompativel(estoqueMinimo, unidade)), ['estoqueMinimo']),
+v.check(({ unidade, usoInterno, tipoMaterial }) =>
+  (!usoInterno || tipoMaterial !== undefined) && (unidade !== 'unidade' || usoInterno === true)));
 const versaoProdutoSchema = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(4_294_967_295));
 export const versaoFotoSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
 export const cabecalhoUploadFoto = 'X-Amendoas-Upload';
@@ -32,8 +36,9 @@ const edicaoApresentacaoSchema = v.pipe(
   v.strictObject({
     id, nome: v.exactOptional(texto), precoPadraoCentavos: v.exactOptional(preco),
     estoqueMinimo: v.exactOptional(estoqueMinimoSchema),
+    tipoMaterial: v.exactOptional(tipoMaterialSchema), usoInterno: v.exactOptional(v.boolean()),
   }),
-  v.check((item) => item.nome !== undefined || item.precoPadraoCentavos !== undefined || item.estoqueMinimo !== undefined),
+  v.check(({ id: _id, ...alteracoes }) => Object.keys(alteracoes).length > 0),
 );
 export const editarProdutoSchema = v.strictObject({
   versao: versaoProdutoSchema,
@@ -55,6 +60,7 @@ export const produtoSchema = v.object({
     unidade: unidadeSchema,
     precoPadraoCentavos: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(4_294_967_295)),
     estoqueMinimo: estoqueMinimoSchema,
+    tipoMaterial: v.exactOptional(tipoMaterialSchema), usoInterno: v.exactOptional(v.literal(true)),
   })),
 });
 export const catalogoProdutosSchema = v.object({

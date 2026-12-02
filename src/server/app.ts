@@ -32,6 +32,15 @@ import { aprovarCorrecao, consultarCorrecoes, solicitarCorrecao } from './correc
 import { consultarEntregas, registrarRecebimento, resumoParaVendedor } from './delivery.js';
 import { consultarExpedicao, registrarSaida } from './dispatch.js';
 import { consultarDemandaProducao, consultarFaltasParaDespacho } from './dispatch-balance.js';
+import { contagemMaterialSchema, entregarMateriaisSchema, solicitarMateriaisSchema } from '../contracts/materiais.js';
+import { conferirEntradaFracionamentoSchema, lancarFracionamentoSchema, pedirSugestaoSchema } from '../contracts/fracionamento.js';
+import {
+  conferirFracionamento, consultarFracionamentos, encaminharFracionamento, lancarFracionamento,
+  listarDestinosFracionamento, sugerirFracionamento,
+} from './fracionamento.js';
+import type { ResultadoFracionamento } from './fracionamento.js';
+import { confirmarEntregaMateriais, consultarMateriais, consultarSolicitacoes, registrarContagem, solicitarMateriais } from './materiais.js';
+import type { RegistroMaterial } from './materiais.js';
 import { consultarCatalogoDoCliente, listarApresentacoesDeCampo, listarClientesDeCampo } from './field-catalog.js';
 import { cadastrarClienteCampo, conferirClienteCampo, listarCadastrosPendentes, totalCadastrosPendentes } from './field-customers.js';
 import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-produto.js';
@@ -252,6 +261,7 @@ export function createApp(db: Pool, {
       case 'desatualizado': return erro(res, 409, 'Esta ficha foi atualizada. Reabra a ficha antes de editar novamente.');
       case 'apresentacoesInvalidas': return erro(res, 422, 'Edite apenas as apresentações deste produto.');
       case 'minimoInvalido': return erro(res, 422, 'Informe o estoque mínimo em quantidades inteiras para pacotes e caixas.');
+      case 'materialInvalido': return erro(res, 422, 'Informe o tipo do material de uso interno. A unidade de contagem é exclusiva de uso interno.');
       case 'salvo': res.sendStatus(204);
     }
   });
@@ -534,6 +544,90 @@ export function createApp(db: Pool, {
   });
   api.get('/producao/demanda', async (req, res) => {
     if (await autorizar(req, res, 'web', 'consultarDemandaProducao')) res.json(await consultarDemandaProducao(db, agora()));
+  });
+  function responderMaterial(res: Response, resultado: RegistroMaterial | ResultadoFracionamento): void {
+    if (typeof resultado !== 'string') {
+      res.status(resultado.criado ? 201 : 200).json({ numero: resultado.numero });
+      return;
+    }
+    switch (resultado) {
+      case 'cadastro': return erro(res, 422, 'Confira os materiais e os lotes selecionados.');
+      case 'quantidade': return erro(res, 422, 'Informe lote e validade para kg. Materiais contados exigem quantidade inteira.');
+      case 'contado': return erro(res, 409, 'Esse material já tem saldo ou contagem nesse local.');
+      case 'saldo': return erro(res, 409, 'Confira o saldo apto do lote e a quantidade ainda pendente.');
+      case 'conflito': return erro(res, 409, 'Este identificador já foi usado em outro envio.');
+      case 'naoEncontrado': return erro(res, 404, 'Solicitação não encontrada.');
+      case 'peso': return erro(res, 422, 'Cada lote deve ter peso suficiente para as unidades inteiras informadas, além da perda.');
+      case 'estado': return erro(res, 409, 'A chefia precisa encaminhar o fracionamento antes da conferência de entrada.');
+      case 'vencido': return erro(res, 409, 'O lote vencido não pode ser liberado como apto.');
+    }
+  }
+  api.get('/materiais', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarMateriais')) res.json(await consultarMateriais(db, agora()));
+  });
+  api.get('/materiais/solicitacoes', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarMateriais')) res.json(await consultarSolicitacoes(db));
+  });
+  api.post('/materiais/contagens', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'registrarContagemMaterial');
+    if (!usuario) return;
+    const dados = v.safeParse(contagemMaterialSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira material, local e quantidades da contagem.');
+    responderMaterial(res, await registrarContagem(db, usuario, dados.output, agora()));
+  });
+  api.post('/materiais/solicitacoes', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'solicitarMateriais');
+    if (!usuario) return;
+    const dados = v.safeParse(solicitarMateriaisSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira os materiais e as quantidades.');
+    responderMaterial(res, await solicitarMateriais(db, usuario, dados.output, agora()));
+  });
+  api.post('/materiais/solicitacoes/:numero/entregas', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'entregarMateriais');
+    if (!usuario) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const dados = v.safeParse(entregarMateriaisSchema, req.body);
+    if (!numero.success || !dados.success) return erro(res, 400, 'Confira a solicitação, os lotes e as quantidades.');
+    responderMaterial(res, await confirmarEntregaMateriais(db, usuario, numero.output, dados.output, agora()));
+  });
+  api.get('/producao/fracionamentos', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarFracionamentos')) res.json(await consultarFracionamentos(db));
+  });
+  api.get('/producao/fracionamentos/destinos', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'lancarFracionamento')) res.json(await listarDestinosFracionamento(db));
+  });
+  api.post('/producao/fracionamentos/sugestao', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'lancarFracionamento')) return;
+    const dados = v.safeParse(pedirSugestaoSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira matéria-prima, quantidade e peso por unidade.');
+    res.json(await sugerirFracionamento(db, dados.output, agora()));
+  });
+  api.post('/producao/fracionamentos', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'lancarFracionamento');
+    if (!usuario) return;
+    const dados = v.safeParse(lancarFracionamentoSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira os lotes, pesos, quantidades, validades e motivos de perda.');
+    responderMaterial(res, await lancarFracionamento(db, usuario, dados.output, agora()));
+  });
+  api.post('/producao/fracionamentos/:numero/encaminhamento', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'encaminharFracionamento');
+    if (!usuario) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    if (!numero.success) return erro(res, 400, 'Confira o número do fracionamento.');
+    const resultado = await encaminharFracionamento(db, numero.output, usuario, agora());
+    if (resultado === 'naoEncontrado') return erro(res, 404, 'Fracionamento não encontrado.');
+    responderMaterial(res, resultado);
+  });
+  api.post('/producao/fracionamentos/:numero/entrada', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'conferirFracionamento');
+    if (!usuario) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const dados = v.safeParse(conferirEntradaFracionamentoSchema, req.body);
+    if (!numero.success || !dados.success) return erro(res, 400, 'Informe a quantidade apta de cada grupo.');
+    const resultado = await conferirFracionamento(db, numero.output, usuario, dados.output, agora());
+    if (resultado === 'naoEncontrado') return erro(res, 404, 'Fracionamento não encontrado.');
+    if (resultado === 'quantidade') return erro(res, 422, 'Informe para cada grupo uma quantidade apta até o total produzido.');
+    responderMaterial(res, resultado);
   });
   api.get('/estoque/saldos/:apresentacaoId', async (req, res) => {
     if (!await autorizar(req, res, 'web', 'consultarEstoque')) return;
