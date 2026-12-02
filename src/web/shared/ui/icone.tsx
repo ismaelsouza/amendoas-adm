@@ -1,6 +1,7 @@
 const desenhos = {
   pedidos: 'M5 4h14v17l-3-2-4 2-4-2-3 2zM8 9h8M8 13h8',
   estoque: 'm3 7 9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10',
+  producao: 'M3 21V9l6 4V9l6 4V4h4l2 17zM7 17h2m3 0h2m3 0h2',
   produtos: 'M5 7h14l2 13H3L5 7zM9 8V6a3 3 0 0 1 6 0v2',
   cadastros: 'M4 5h16v14H4zM8 9h3M8 13h3m3 0 2 2 3-4',
   usuarios: 'M16 20v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m16 0v-2a4 4 0 0 0-3-3.9M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7-5.8a3 3 0 0 1 0 5.6',

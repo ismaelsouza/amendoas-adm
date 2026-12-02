@@ -33,7 +33,13 @@ A [ADM #57](https://github.com/ismaelsouza/amendoas-adm/issues/57#issuecomment-7
 
 A pedido de Ismael, as entregas [ADM #59](https://github.com/ismaelsouza/amendoas-adm/issues/59), [#60](https://github.com/ismaelsouza/amendoas-adm/issues/60) e [#61](https://github.com/ismaelsouza/amendoas-adm/issues/61) completam a [spec de contas](https://github.com/ismaelsouza/amendoas-adm/issues/54). O Administrador pode personalizar perfis com as ações publicadas, revisar os vínculos antes de desativar ou reativar e atribuir perfis do ADM e do app à mesma conta. A #61 substitui o limite de um canal por conta da #58; as sessões permanecem separadas. Confirmação de campo e aprovação de correção usam a autoria e a quantidade de administradores ativos no momento da ação. A exceção do único Administrador fica no histórico.
 
-Antes de promover a HML, confira os privilégios de migração, o backup e a compatibilidade da imagem de contingência descrita no [README](README.md). As próximas frentes aguardam as definições de estoque mínimo na [ADM #62](https://github.com/ismaelsouza/amendoas-adm/issues/62), de saldos na [ADM #63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e de atribuição de rotas na [ADM #65](https://github.com/ismaelsouza/amendoas-adm/issues/65).
+## Produção do MVP 2
+
+Em 02/12/2026, Ismael [definiu na ADM #62](https://github.com/ismaelsouza/amendoas-adm/issues/62#issuecomment-7332448379) que o cadastro de Produtos guarda o mínimo vigente, com zero como padrão e alerta quando o saldo é igual ou inferior ao mínimo. Cada apresentação tem seu mínimo na unidade do próprio saldo. O cálculo automático fica para outra entrega. **Produção → Demanda e saldos** usa a mesma base de cálculo de **Falta para despacho** e mostra também o que já está coberto, sem consultar a fila comercial.
+
+Na mesma conversa, Ismael liberou a [ADM #63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e a [ADM #64](https://github.com/ismaelsouza/amendoas-adm/issues/64) para DSV. A [spec ADM #56](https://github.com/ismaelsouza/amendoas-adm/issues/56) registra o cadastro, a contagem inicial e a transferência para Produção antes do consumo no fracionamento. A [ADM #65](https://github.com/ismaelsouza/amendoas-adm/issues/65) aguarda a definição de atribuição de rotas.
+
+Antes de promover a HML, confira os privilégios de migração, o backup e a compatibilidade da imagem de contingência descrita no [README](README.md).
 
 <details>
 <summary>Registro histórico de 24/11/2026</summary>

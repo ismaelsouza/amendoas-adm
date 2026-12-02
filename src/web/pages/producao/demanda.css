@@ -1,0 +1,8 @@
+.demanda-producao { display: grid; gap: .85rem; min-width: 0; }
+.demanda-producao p { margin: 0; color: var(--secondary); }
+.demanda-producao table { min-width: 38rem; }
+.demanda-producao tbody th { max-width: 20rem; }
+.demanda-producao tbody th small { display: block; color: var(--secondary); font-weight: 400; }
+.demanda-producao td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.demanda-alerta { display: flex; width: fit-content; align-items: center; gap: .28rem; margin-top: .3rem; }
+.demanda-alerta .icone { width: .85rem; height: .85rem; }

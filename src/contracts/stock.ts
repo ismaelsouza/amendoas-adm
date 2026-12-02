@@ -36,10 +36,14 @@ export const saldosEstoqueSchema = v.object({
 });
 export type SaldosEstoque = v.InferOutput<typeof saldosEstoqueSchema>;
 
-export const faltasParaDespachoSchema = v.object({
-  faltas: v.array(v.object({
-    apresentacaoId: id, produto: texto, apresentacao: texto, unidade: unidadeSchema,
-    pendente: saldo, disponivel: saldo, falta: saldo,
-  })),
-});
+const posicaoParaDespacho = {
+  apresentacaoId: id, produto: texto, apresentacao: texto, unidade: unidadeSchema,
+  pendente: saldo, disponivel: saldo, falta: saldo,
+};
+export const faltasParaDespachoSchema = v.object({ faltas: v.array(v.object(posicaoParaDespacho)) });
 export type FaltasParaDespacho = v.InferOutput<typeof faltasParaDespachoSchema>;
+
+export const demandaProducaoSchema = v.object({
+  apresentacoes: v.array(v.object({ ...posicaoParaDespacho, estoqueMinimo: saldo, noMinimo: v.boolean() })),
+});
+export type DemandaProducao = v.InferOutput<typeof demandaProducaoSchema>;

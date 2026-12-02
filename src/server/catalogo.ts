@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
+import { minimoCompativel } from '../contracts/catalogo.js';
 import type { CatalogoProdutos, ConsultaProdutos, EditarProduto, NovoProduto, Produto } from '../contracts/catalogo.js';
 import { salvarFoto } from './fotos-produto.js';
 import type { FotoProduto } from './fotos-produto.js';
 import { isDuplicate } from './orders.js';
+import { formatar, milesimos } from './quantities.js';
 
 type Apresentacao = Produto['apresentacoes'][number];
-const camposApresentacao = 'a.id, a.apresentacao AS nome, a.unidade, a.preco_padrao_centavos AS precoPadraoCentavos';
+const camposApresentacao = `a.id, a.apresentacao AS nome, a.unidade,
+  a.preco_padrao_centavos AS precoPadraoCentavos, a.estoque_minimo AS estoqueMinimo`;
 const produtosPorPagina = 12;
 const ordemProdutos = 'p.nome COLLATE utf8mb4_unicode_ci, p.id';
 
@@ -49,6 +52,7 @@ export async function listarProdutos(db: Pool, consulta: ConsultaProdutos): Prom
     await conexao.commit();
     const produtos = new Map<number, Produto>();
     for (const { produtoId, nomeProduto, versao, fotoVersao, ...apresentacao } of linhas) {
+      apresentacao.estoqueMinimo = formatar(milesimos(apresentacao.estoqueMinimo), apresentacao.unidade);
       const atual = produtos.get(produtoId);
       if (atual) atual.apresentacoes.push(apresentacao);
       else produtos.set(produtoId, { id: produtoId, nome: nomeProduto, versao, fotoVersao, apresentacoes: [apresentacao] });
@@ -66,8 +70,8 @@ async function acrescentarApresentacao(
   conexao: PoolConnection, produtoId: number, apresentacao: NovoProduto['apresentacao'],
 ): Promise<void> {
   const insercao = await conexao.query<{ insertId: bigint }>(
-    'INSERT INTO apresentacoes (apresentacao, unidade, preco_padrao_centavos) VALUES (?, ?, ?)',
-    [apresentacao.nome, apresentacao.unidade, apresentacao.precoPadraoCentavos],
+    'INSERT INTO apresentacoes (apresentacao, unidade, preco_padrao_centavos, estoque_minimo) VALUES (?, ?, ?, ?)',
+    [apresentacao.nome, apresentacao.unidade, apresentacao.precoPadraoCentavos, apresentacao.estoqueMinimo ?? '0'],
   );
   await conexao.query('INSERT INTO produtos_apresentacoes (produto_id, apresentacao_id) VALUES (?, ?)',
     [produtoId, insercao.insertId]);
@@ -105,7 +109,7 @@ export async function cadastrarProduto(db: Pool, cadastro: NovoProduto, foto?: F
 
 export async function editarProduto(
   db: Pool, id: number, edicao: EditarProduto,
-): Promise<'salvo' | 'naoEncontrado' | 'desatualizado' | 'apresentacoesInvalidas'> {
+): Promise<'salvo' | 'naoEncontrado' | 'desatualizado' | 'apresentacoesInvalidas' | 'minimoInvalido'> {
   const conexao = await db.getConnection();
   try {
     await conexao.beginTransaction();
@@ -118,20 +122,25 @@ export async function editarProduto(
       await conexao.rollback();
       return 'desatualizado';
     }
-    const apresentacoes = await conexao.query<{ id: number }[]>(
-      'SELECT apresentacao_id AS id FROM produtos_apresentacoes WHERE produto_id = ?', [id],
+    const apresentacoes = await conexao.query<Pick<Apresentacao, 'id' | 'unidade'>[]>(
+      `SELECT a.id, a.unidade FROM produtos_apresentacoes pa
+       JOIN apresentacoes a ON a.id = pa.apresentacao_id WHERE pa.produto_id = ?`, [id],
     );
-    const ids = new Set(apresentacoes.map((item) => item.id));
-    if (edicao.apresentacoes.some((item) => !ids.has(item.id))) {
-      await conexao.rollback();
-      return 'apresentacoesInvalidas';
+    const unidades = new Map(apresentacoes.map((item) => [item.id, item.unidade]));
+    for (const item of edicao.apresentacoes) {
+      const unidade = unidades.get(item.id);
+      if (!unidade || !minimoCompativel(item.estoqueMinimo, unidade)) {
+        await conexao.rollback();
+        return unidade ? 'minimoInvalido' : 'apresentacoesInvalidas';
+      }
     }
     await conexao.query('UPDATE produtos SET nome = ?, versao = versao + 1 WHERE id = ?', [edicao.nome, id]);
     for (const item of edicao.apresentacoes) {
       await conexao.query(
         `UPDATE apresentacoes SET apresentacao = COALESCE(?, apresentacao),
-          preco_padrao_centavos = COALESCE(?, preco_padrao_centavos) WHERE id = ?`,
-        [item.nome ?? null, item.precoPadraoCentavos ?? null, item.id],
+           preco_padrao_centavos = COALESCE(?, preco_padrao_centavos),
+           estoque_minimo = COALESCE(?, estoque_minimo) WHERE id = ?`,
+        [item.nome ?? null, item.precoPadraoCentavos ?? null, item.estoqueMinimo ?? null, item.id],
       );
     }
     if (edicao.novaApresentacao) await acrescentarApresentacao(conexao, id, edicao.novaApresentacao);
