@@ -28,13 +28,18 @@ async function preparar(t) {
     assert.ok([status].flat().includes(r.status), `${method} ${rota}: HTTP ${r.status}, esperado ${status}: ${JSON.stringify(dados)}`);
     return { dados, status: r.status, cookie: r.headers.get('set-cookie')?.split(';', 1)[0] };
   }
-  async function conta(perfil, canal = 'web', nome = perfil) {
+  async function conta(perfil, canal = 'web', nome = perfil, perfisAdicionais = []) {
     const login = `${nome}.${sufixo}`;
     const { insertId } = await db.query('INSERT INTO usuarios (nome, login, senha_hash) VALUES (?, ?, ?)', [nome, login, hash]);
-    await db.query('INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (?, ?)', [insertId, perfil]);
+    for (const codigo of [perfil, ...perfisAdicionais]) {
+      await db.query('INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (?, ?)', [insertId, codigo]);
+    }
     const { dados, cookie } = await chamar(`/sessao/${canal}`, null, { login, senha });
     if (canal === 'app') assert.equal(dados.usuario.perfil, perfil);
-    return { id: Number(insertId), headers: canal === 'web' ? { Cookie: cookie } : { Authorization: `Bearer ${dados.token}` } };
+    return {
+      id: Number(insertId), areas: dados.areas,
+      headers: canal === 'web' ? { Cookie: cookie } : { Authorization: `Bearer ${dados.token}` },
+    };
   }
   const admin = await conta('administrador');
   const estoque = await conta('estoque');
@@ -57,6 +62,12 @@ async function preparar(t) {
 
 test('Logística atribui rota de frota própria; só o entregador atribuído a consulta', async (t) => {
   const { admin, estoque, a, b, vendedor, chamar, conta, pedido } = await preparar(t);
+  assert.deepEqual(a.areas, { vendas: false, entregas: true, confirmarRecebimento: true });
+  assert.deepEqual(vendedor.areas, { vendas: true, entregas: false, confirmarRecebimento: false });
+  const ambas = await conta('vendedor', 'app', 'vendedor-entregador', ['entregador']);
+  assert.deepEqual(ambas.areas, { vendas: true, entregas: true, confirmarRecebimento: true });
+  await chamar('/entregador/rotas', ambas);
+  await chamar('/pedidos/campo', ambas);
   const { dados: perfil } = await chamar('/perfis', admin, { nome: 'Logística fictícia', canal: 'web',
     permissoes: [{ acao: 'atribuirRotas', escopo: 'operacao' }] }, 201);
   const logistica = await conta(perfil.codigo, 'web', 'logistica');
