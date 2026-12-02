@@ -38,6 +38,11 @@ function itensComMovimentos(porPedido: boolean): string {
      ) cancelada ON cancelada.pedido_numero = i.pedido_numero AND cancelada.apresentacao_id = i.apresentacao_id`;
 }
 
+export function pedidosComSaldoPendenteSql(): string {
+  return `SELECT DISTINCT i.pedido_numero ${itensComMovimentos(false)}
+    WHERE i.quantidade - COALESCE(expedida.total, 0) + COALESCE(reposicao.total, 0) - COALESCE(cancelada.total, 0) > 0`;
+}
+
 export async function lerItensParaDespacho(conexao: PoolConnection, pedidoNumero: number): Promise<ItemPedido[]> {
   return conexao.query<ItemPedido[]>(
     `SELECT i.apresentacao_id AS apresentacaoId, i.apresentacao, i.unidade, i.quantidade AS pedida,
