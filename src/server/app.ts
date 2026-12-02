@@ -31,7 +31,7 @@ import { cadastrarProduto, editarProduto, listarProdutos } from './catalogo.js';
 import { aprovarCorrecao, consultarCorrecoes, solicitarCorrecao } from './corrections.js';
 import { consultarEntregas, registrarRecebimento, resumoParaVendedor } from './delivery.js';
 import { consultarExpedicao, registrarSaida } from './dispatch.js';
-import { consultarFaltasParaDespacho } from './dispatch-balance.js';
+import { consultarDemandaProducao, consultarFaltasParaDespacho } from './dispatch-balance.js';
 import { consultarCatalogoDoCliente, listarApresentacoesDeCampo, listarClientesDeCampo } from './field-catalog.js';
 import { cadastrarClienteCampo, conferirClienteCampo, listarCadastrosPendentes, totalCadastrosPendentes } from './field-customers.js';
 import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-produto.js';
@@ -235,7 +235,7 @@ export function createApp(db: Pool, {
     const dados = multipart
       ? v.safeParse(dadosMultipartCadastro, req.body)
       : v.safeParse(novoProdutoSchema, req.body);
-    if (!dados.success) return erro(res, 400, 'Confira nome do produto, apresentação, unidade e preço padrão.');
+    if (!dados.success) return erro(res, 400, 'Confira nome do produto, apresentação, unidade, preço padrão e estoque mínimo.');
     const foto = req.file && await prepararFoto(req.file.buffer);
     if (foto && !foto.success) return erro(res, foto.status, foto.mensagem);
     const resultado = await cadastrarProduto(db, dados.output, foto?.data);
@@ -250,7 +250,8 @@ export function createApp(db: Pool, {
     switch (await editarProduto(db, id.output, dados.output)) {
       case 'naoEncontrado': return erro(res, 404, 'Produto não encontrado.');
       case 'desatualizado': return erro(res, 409, 'Esta ficha foi atualizada. Reabra a ficha antes de editar novamente.');
-      case 'apresentacoesInvalidas': return erro(res, 422, 'Edite apenas preços das apresentações deste produto.');
+      case 'apresentacoesInvalidas': return erro(res, 422, 'Edite apenas as apresentações deste produto.');
+      case 'minimoInvalido': return erro(res, 422, 'Informe o estoque mínimo em quantidades inteiras para pacotes e caixas.');
       case 'salvo': res.sendStatus(204);
     }
   });
@@ -530,6 +531,9 @@ export function createApp(db: Pool, {
   });
   api.get('/estoque/faltas-para-despacho', async (req, res) => {
     if (await autorizar(req, res, 'web', 'consultarEstoque')) res.json(await consultarFaltasParaDespacho(db, agora()));
+  });
+  api.get('/producao/demanda', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarDemandaProducao')) res.json(await consultarDemandaProducao(db, agora()));
   });
   api.get('/estoque/saldos/:apresentacaoId', async (req, res) => {
     if (!await autorizar(req, res, 'web', 'consultarEstoque')) return;

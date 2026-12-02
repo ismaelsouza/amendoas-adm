@@ -34,26 +34,27 @@ const aprovacoes = {
   confirmarCampo: operacao, consultarCorrecoes: operacao, aprovarCorrecao: operacao, cancelarPendente: operacao,
 };
 const gestao = { gerirUsuarios: operacao, gerirProdutos: operacao, conferirCadastros: operacao };
+const producao = { consultarDemandaProducao: operacao };
 const campo = {
   consultarCadastrosCampo: operacao, cadastrarClienteCampo: operacao, registrarCampo: operacao,
   consultarPedidos: proprio, consultarEntregas: proprio, consultarCorrecoes: proprio, solicitarCorrecao: proprio,
 };
 export type Escopo = 'operacao' | 'proprio' | 'retirada';
 export type Acao = keyof typeof pedidos | keyof typeof vendaBalcao | keyof typeof estoque
-  | keyof typeof aprovacoes | keyof typeof gestao | keyof typeof campo;
+  | keyof typeof aprovacoes | keyof typeof gestao | keyof typeof campo | keyof typeof producao;
 type Permissao = { acao: Acao; escopo: Escopo };
 const permissoes: Record<PerfilInicial, Partial<Record<Acao, { escopo: Escopo }>>> = {
-  administrador: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao },
+  administrador: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao },
   gerente: { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes },
   estoque: { ...pedidos, ...estoque },
   balcao: { ...pedidos, ...vendaBalcao },
   vendedor: campo,
   financeiro: {},
-  producao: {},
+  producao,
   entregador: {},
 };
 
-const todasAsAcoes = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...campo };
+const todasAsAcoes = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...campo, ...producao };
 const acoes = Object.keys(todasAsAcoes).filter((acao): acao is Acao => Object.hasOwn(todasAsAcoes, acao));
 const escopoSchema = v.picklist(['operacao', 'proprio', 'retirada']);
 export const permissoesSchema = v.pipe(v.array(v.strictObject({ acao: v.picklist(acoes), escopo: escopoSchema })),
@@ -64,7 +65,7 @@ export const acessoPerfilSchema = v.object({
 export type AcessoPerfil = v.InferOutput<typeof acessoPerfilSchema>;
 
 const reservadas = new Set<Acao>(['gerirUsuarios', 'confirmarCampo', 'aprovarCorrecao', 'cancelarPendente']);
-const web = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao };
+const web = { ...pedidos, ...vendaBalcao, ...estoque, ...aprovacoes, ...gestao, ...producao };
 
 export function acessoInicial(codigo: Perfil): AcessoPerfil | undefined {
   const inicial = codigosDosPerfis.find((valor) => valor === codigo);
@@ -77,8 +78,8 @@ export function acessoInicial(codigo: Perfil): AcessoPerfil | undefined {
 }
 
 export function permissoesEditaveis(canal: Canal, codigo?: Perfil): Permissao[] {
-  if (codigo === 'financeiro' || codigo === 'producao' || codigo === 'entregador') return [];
-  const regras: Partial<Record<Acao, { escopo: Escopo }>> = canal === 'app' ? campo : web;
+  if (codigo === 'financeiro' || codigo === 'entregador') return [];
+  const regras: Partial<Record<Acao, { escopo: Escopo }>> = codigo === 'producao' ? producao : canal === 'app' ? campo : web;
   return acoes.flatMap((acao) => {
     const regra = regras[acao];
     if (!regra || reservadas.has(acao)) return [];
@@ -110,6 +111,7 @@ export const nomesDasAcoes: Record<Acao, string> = {
   aprovarCorrecao: 'Aprovar correção', cancelarPendente: 'Cancelar saldo pendente',
   consultarCadastrosCampo: 'Consultar cadastros de campo', cadastrarClienteCampo: 'Cadastrar cliente de campo',
   registrarCampo: 'Enviar pedido de campo', solicitarCorrecao: 'Solicitar correção',
+  consultarDemandaProducao: 'Consultar demanda e saldos da Produção',
 };
 
 export const nomesDosEscopos: Record<Escopo, string> = {

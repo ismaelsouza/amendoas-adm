@@ -1,6 +1,6 @@
 import type { Pool, PoolConnection } from 'mariadb';
 import type { Expedicao } from '../contracts/dispatch.js';
-import type { FaltasParaDespacho } from '../contracts/stock.js';
+import type { DemandaProducao, FaltasParaDespacho } from '../contracts/stock.js';
 import { formatar, milesimos } from './quantities.js';
 import { dataLocal } from './stock.js';
 
@@ -49,9 +49,10 @@ export async function lerItensParaDespacho(conexao: PoolConnection, pedidoNumero
   );
 }
 
-export async function consultarFaltasParaDespacho(db: Pool, agora: Date): Promise<FaltasParaDespacho> {
-  type Demanda = ItemPedido & { produto: string; disponivel: string };
-  const demandas = await db.query<Demanda[]>(
+type Demanda = ItemPedido & { produto: string; disponivel: string; estoqueMinimo: string };
+
+function consultarDemanda(db: Pool, agora: Date, incluirSemPedidos: boolean): Promise<Demanda[]> {
+  return db.query<Demanda[]>(
     `WITH demanda AS (
        SELECT i.apresentacao_id, SUM(i.quantidade) AS pedida, COALESCE(SUM(expedida.total), 0.000) AS despachada,
          COALESCE(SUM(reposicao.total), 0.000) AS reposicao, COALESCE(SUM(cancelada.total), 0.000) AS cancelada
@@ -61,8 +62,10 @@ export async function consultarFaltasParaDespacho(db: Pool, agora: Date): Promis
      SELECT a.id AS apresentacaoId, a.unidade,
        COALESCE(NULLIF(TRIM(p.nome), ''), NULLIF(TRIM(a.apresentacao), ''), 'Produto sem nome') AS produto,
        COALESCE(NULLIF(TRIM(a.apresentacao), ''), CONCAT('Apresentação ', a.id)) AS apresentacao,
-       d.pedida, d.despachada, d.reposicao, d.cancelada, COALESCE(saldo.total, 0.000) AS disponivel
-     FROM demanda d JOIN apresentacoes a ON a.id = d.apresentacao_id
+        COALESCE(d.pedida, 0.000) AS pedida, COALESCE(d.despachada, 0.000) AS despachada,
+        COALESCE(d.reposicao, 0.000) AS reposicao, COALESCE(d.cancelada, 0.000) AS cancelada,
+        COALESCE(saldo.total, 0.000) AS disponivel, a.estoque_minimo AS estoqueMinimo
+      FROM apresentacoes a ${incluirSemPedidos ? 'LEFT JOIN' : 'JOIN'} demanda d ON d.apresentacao_id = a.id
      LEFT JOIN produtos_apresentacoes pa ON pa.apresentacao_id = a.id
      LEFT JOIN produtos p ON p.id = pa.produto_id
      LEFT JOIN (
@@ -72,15 +75,35 @@ export async function consultarFaltasParaDespacho(db: Pool, agora: Date): Promis
      ORDER BY produto, apresentacao, apresentacaoId`,
     [dataLocal(agora)],
   );
-  return { faltas: demandas.flatMap((demanda) => {
-    const pendente = pendenteDeDespacho(demanda);
-    const disponivel = milesimos(demanda.disponivel);
-    if (pendente <= disponivel) return [];
-    const { apresentacaoId, produto, apresentacao, unidade } = demanda;
-    return [{
+}
+
+function resumir({ apresentacaoId, produto, apresentacao, unidade, ...movimentos }: Demanda) {
+  const pendente = pendenteDeDespacho(movimentos);
+  const disponivel = milesimos(movimentos.disponivel);
+  const falta = pendente > disponivel ? pendente - disponivel : 0n;
+  return {
+    falta, disponivel,
+    saldo: {
       apresentacaoId, produto, apresentacao, unidade,
-      pendente: formatar(pendente, unidade), disponivel: formatar(disponivel, unidade),
-      falta: formatar(pendente - disponivel, unidade),
-    }];
+      pendente: formatar(pendente > 0n ? pendente : 0n, unidade),
+      disponivel: formatar(disponivel, unidade), falta: formatar(falta, unidade),
+    },
+  };
+}
+
+export async function consultarFaltasParaDespacho(db: Pool, agora: Date): Promise<FaltasParaDespacho> {
+  const demandas = await consultarDemanda(db, agora, false);
+  return { faltas: demandas.flatMap((demanda) => {
+    const { saldo, falta } = resumir(demanda);
+    return falta > 0n ? [saldo] : [];
+  }) };
+}
+
+export async function consultarDemandaProducao(db: Pool, agora: Date): Promise<DemandaProducao> {
+  const demandas = await consultarDemanda(db, agora, true);
+  return { apresentacoes: demandas.map((demanda) => {
+    const { saldo, disponivel } = resumir(demanda);
+    const minimo = milesimos(demanda.estoqueMinimo);
+    return { ...saldo, estoqueMinimo: formatar(minimo, saldo.unidade), noMinimo: disponivel <= minimo };
   }) };
 }

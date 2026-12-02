@@ -1,8 +1,13 @@
 import * as v from 'valibot';
 import { id, preco, texto, unidadeSchema } from './pilot.js';
 
-const dadosApresentacao = { nome: texto, unidade: unidadeSchema, precoPadraoCentavos: preco };
-const novaApresentacaoSchema = v.strictObject(dadosApresentacao);
+const estoqueMinimoSchema = v.pipe(v.string(), v.regex(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,3})?$/));
+export function minimoCompativel(estoqueMinimo: string | undefined, unidade: v.InferOutput<typeof unidadeSchema>): boolean {
+  return estoqueMinimo === undefined || unidade === 'kg' || !estoqueMinimo.includes('.');
+}
+const novaApresentacaoSchema = v.pipe(v.strictObject({
+  nome: texto, unidade: unidadeSchema, precoPadraoCentavos: preco, estoqueMinimo: v.exactOptional(estoqueMinimoSchema),
+}), v.forward(v.check(({ estoqueMinimo, unidade }) => minimoCompativel(estoqueMinimo, unidade)), ['estoqueMinimo']));
 const versaoProdutoSchema = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(4_294_967_295));
 export const versaoFotoSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
 export const cabecalhoUploadFoto = 'X-Amendoas-Upload';
@@ -24,8 +29,11 @@ export const novoProdutoSchema = v.strictObject({
 export type NovoProduto = v.InferOutput<typeof novoProdutoSchema>;
 
 const edicaoApresentacaoSchema = v.pipe(
-  v.strictObject({ id, nome: v.exactOptional(texto), precoPadraoCentavos: v.exactOptional(preco) }),
-  v.check((item) => item.nome !== undefined || item.precoPadraoCentavos !== undefined),
+  v.strictObject({
+    id, nome: v.exactOptional(texto), precoPadraoCentavos: v.exactOptional(preco),
+    estoqueMinimo: v.exactOptional(estoqueMinimoSchema),
+  }),
+  v.check((item) => item.nome !== undefined || item.precoPadraoCentavos !== undefined || item.estoqueMinimo !== undefined),
 );
 export const editarProdutoSchema = v.strictObject({
   versao: versaoProdutoSchema,
@@ -46,6 +54,7 @@ export const produtoSchema = v.object({
     nome: v.string(),
     unidade: unidadeSchema,
     precoPadraoCentavos: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(4_294_967_295)),
+    estoqueMinimo: estoqueMinimoSchema,
   })),
 });
 export const catalogoProdutosSchema = v.object({

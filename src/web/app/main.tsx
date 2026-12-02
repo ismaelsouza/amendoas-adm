@@ -10,6 +10,7 @@ import type { Ambiente, UsuarioComPerfis } from '../../contracts/pilot.js';
 import { CadastrosPendentes, useTotalCadastrosPendentes } from '../pages/cadastros/pendentes.js';
 import { Estoque } from '../pages/estoque/index.js';
 import { Pedidos } from '../pages/pedidos/index.js';
+import { Demanda } from '../pages/producao/demanda.js';
 import { Produtos } from '../pages/produtos/index.js';
 import { Perfis } from '../pages/perfis/perfis.js';
 import { Usuarios } from '../pages/usuarios/index.js';
@@ -26,7 +27,7 @@ import './style.css';
 
 const titulos = {
   pedidos: 'Pedidos', estoque: 'Estoque', produtos: 'Produtos', cadastros: 'Conferência de clientes', usuarios: 'Usuários',
-  perfis: 'Perfis e permissões',
+  perfis: 'Perfis e permissões', producao: 'Demanda e saldos',
 };
 type Tela = keyof typeof titulos;
 const acessoDaTela: Record<Tela, readonly Acao[]> = {
@@ -35,6 +36,7 @@ const acessoDaTela: Record<Tela, readonly Acao[]> = {
     'cancelarPendente', 'consultarDevolucoes', 'registrarDevolucao'],
   estoque: ['consultarEstoque', 'registrarEntrada'], produtos: ['gerirProdutos'],
   cadastros: ['conferirCadastros'], usuarios: ['gerirUsuarios'], perfis: ['gerirUsuarios'],
+  producao: ['consultarDemandaProducao'],
 };
 const modulos: { nome: string; grupos: { nome?: string; telas: Tela[] }[] }[] = [
   { nome: 'Administrativo', grupos: [
@@ -42,7 +44,7 @@ const modulos: { nome: string; grupos: { nome?: string; telas: Tela[] }[] }[] = 
   ] },
   { nome: 'Financeiro', grupos: [] },
   { nome: 'Estoque', grupos: [{ telas: ['estoque'] }] },
-  { nome: 'Produção', grupos: [] },
+  { nome: 'Produção', grupos: [{ telas: ['producao'] }] },
 ];
 
 function Identidade({ clara = false }: { clara?: boolean }) {
@@ -265,6 +267,7 @@ function App() {
         {tela === 'estoque' && <Estoque usuarioId={usuario.id} podeRegistrar={permite(perfis, 'web', 'registrarEntrada')}
           podeConsultar={permite(perfis, 'web', 'consultarEstoque')} />}
         {tela === 'produtos' && <Produtos usuarioId={usuario.id} />}
+        {tela === 'producao' && <Demanda />}
         {tela === 'cadastros' && <CadastrosPendentes aoAtualizar={pendencias.atualizar} />}
         {tela === 'usuarios' && <Usuarios usuarioAtual={usuario} aoEditarContaAtual={(conta) => {
           const acessos = conta.acessos.filter(({ canal, ativo }) => canal === 'web' && ativo);
