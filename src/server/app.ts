@@ -231,9 +231,17 @@ export function createApp(db: Pool, {
         res.json(sessao.usuario);
       } else {
         const { id, nome, login } = sessao.usuario;
-        const soEntrega = sessao.usuario.acessos.every(({ codigo, permissoes }) => codigo === 'entregador' || permissoes.length === 0);
-        const perfil = soEntrega ? 'entregador' : 'vendedor';
-        res.json({ token: sessao.token, usuario: { id, nome, login, perfil } });
+        const { acessos } = sessao.usuario;
+        const vendas = acessos.some(({ codigo, permissoes }) => codigo !== 'entregador' && permissoes.length > 0);
+        const perfil = vendas ? 'vendedor' : 'entregador';
+        res.json({
+          token: sessao.token, usuario: { id, nome, login, perfil },
+          areas: {
+            vendas,
+            entregas: permite(acessos, 'app', 'consultarRotasAtribuidas', 'proprio'),
+            confirmarRecebimento: permite(acessos, 'app', 'confirmarRecebimentoRota', 'proprio'),
+          },
+        });
       }
     });
     api.delete('/sessao/' + canal, async (req, res) => {
