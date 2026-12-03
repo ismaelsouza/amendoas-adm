@@ -57,7 +57,7 @@ async function preparar(t) {
     if (origem === 'campo') await chamar(`/pedidos/${dados.numero}/confirmacao`, admin, {}, 204);
     return dados.numero;
   }
-  return { admin, estoque, a, b, vendedor, chamar, conta, pedido, caixas: Number(caixas) };
+  return { db, cliente: Number(cliente), admin, estoque, a, b, vendedor, chamar, conta, pedido, caixas: Number(caixas) };
 }
 
 test('Logística atribui rota de frota própria; só o entregador atribuído a consulta', async (t) => {
@@ -247,4 +247,47 @@ test('uma saída por transportadora não é vinculada nem aparece para o entrega
   assert.equal(historico.podePlanejar, false);
   assert.deepEqual((await chamar('/entregador/rotas', a)).dados, { rotas: [] });
   await chamar(`/entregador/rotas/${rota.numero}`, a, undefined, 404);
+});
+
+test('copia o endereço conferido para a rota e preserva o destino após mudança de cadastro', async (t) => {
+  const { db, cliente, admin, vendedor, estoque, a, b, chamar, pedido, caixas } = await preparar(t);
+  const venda = await pedido();
+  const rotas = `/pedidos/${venda}/rotas`;
+  const saidas = `/pedidos/${venda}/saidas`;
+  assert.equal((await chamar(rotas, admin)).dados.enderecoSupermercado, null);
+  await db.query('INSERT INTO cnpjs_clientes (cliente_id, cnpj) VALUES (?, ?)', [cliente, String(cliente).padStart(14, '0')]);
+  await db.query(`INSERT INTO cadastros_clientes_campo
+    (cliente_id, vendedor_id, vendedor, cadastrado_em, telefone, cep, logradouro, numero, bairro, municipio, uf)
+    VALUES (?, ?, 'Vendedor fictício', '2026-12-12T12:00:00.000Z', '91999999999', '66000000', 'Rua Fictícia', NULL, 'Centro', 'Belém', 'PA')`,
+  [cliente, vendedor.id]);
+  const incompleto = (await chamar(rotas, admin)).dados.enderecoSupermercado;
+  assert.equal(incompleto.numero, null);
+  assert.equal(incompleto.logradouro, 'Rua Fictícia');
+  await db.query('UPDATE cadastros_clientes_campo SET numero = ? WHERE cliente_id = ?', ['23', cliente]);
+  const cadastro = (await chamar(rotas, admin)).dados.enderecoSupermercado;
+  const destino = { ...cadastro, origem: 'supermercado', referencia: null };
+  const envio = { entregadorId: a.id, planejamentoId: randomUUID(), destino };
+  await chamar(rotas, admin, { ...envio, destino: { ...destino, numero: '24' } }, 409);
+  const { dados: rota } = await chamar(rotas, admin, envio, 201);
+  const detalhe = `/entregador/rotas/${rota.numero}`;
+  assert.deepEqual((await chamar(detalhe, a)).dados.enderecoEntrega, destino);
+  await chamar(detalhe, b, undefined, 404);
+  await db.query('UPDATE cadastros_clientes_campo SET numero = ? WHERE cliente_id = ?', ['41', cliente]);
+  assert.deepEqual((await chamar(rotas, admin, envio)).dados, rota);
+
+  await chamar('/estoque/entradas', estoque, { entradaId: randomUUID(), apresentacaoId: caixas,
+    lotes: [{ codigo: 'ENDERECO', quantidade: '10', validade: '2027-01-25' }],
+  }, 201);
+  const { dados: antes } = await chamar(saidas, estoque);
+  await chamar(saidas, estoque, { saidaId: randomUUID(), modalidade: 'frota_propria',
+    rotaNumero: rota.numero, rotaVersao: antes.rotaPlanejada.versao,
+    lotes: [{ loteId: antes.itens[0].lotes[0].loteId, quantidade: '6' }],
+  }, 201);
+  const alternativo = { ...destino, origem: 'alternativo', numero: '7', referencia: 'Ao lado da praça' };
+  await chamar(`${rotas}/${rota.numero}`, admin, { entregadorId: a.id, destino: alternativo }, 409, 'PATCH');
+  const { dados: outraRota } = await chamar(rotas, admin, {
+    planejamentoId: randomUUID(), entregadorId: a.id, destino: alternativo,
+  }, 201);
+  assert.deepEqual((await chamar(detalhe, a)).dados.enderecoEntrega, destino);
+  assert.deepEqual((await chamar(`/entregador/rotas/${outraRota.numero}`, a)).dados.enderecoEntrega, alternativo);
 });

@@ -16,4 +16,5 @@ export async function migrarRotas(db: Pool): Promise<void> {
     KEY rota_por_entregador (entregador_id, numero),
     KEY rota_por_pedido (pedido_numero, remessa_numero, numero)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await db.query('ALTER TABLE rotas_frota ADD COLUMN IF NOT EXISTS endereco_entrega JSON NULL');
 }

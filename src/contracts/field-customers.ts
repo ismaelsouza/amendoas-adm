@@ -23,11 +23,11 @@ function cnpjValido(valor: string): boolean {
   return valor === base + primeiro + digito(base + primeiro);
 }
 
-const uf = v.picklist([
+export const uf = v.picklist([
   'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
   'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO',
 ]);
-const cep = v.pipe(v.string(), v.trim(), v.regex(/^\d{5}-?\d{3}$/), v.transform((s) => s.replace('-', '')));
+export const cep = v.pipe(v.string(), v.trim(), v.regex(/^\d{5}-?\d{3}$/), v.transform((s) => s.replace('-', '')));
 const numero = v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(20)));
 const telefone = v.pipe(v.string(), v.trim(), v.regex(/^(?:\+55 ?)?[()\d -]{10,20}$/),
   v.transform((s) => s.replace(/^\+55 ?/, '').replace(/\D/g, '')), v.regex(/^[1-9]\d{9,10}$/));

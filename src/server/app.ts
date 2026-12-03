@@ -135,6 +135,7 @@ function responderRota(res: Response, resultado: Awaited<ReturnType<typeof criar
     case 'planejada': return erro(res, 409, 'Já existe uma rota planejada para a próxima saída deste pedido.');
     case 'semPendente': return erro(res, 409, 'O pedido precisa estar confirmado e ter saldo pendente de despacho.');
     case 'despachada': return erro(res, 409, 'A rota já está vinculada a uma remessa e não pode ser alterada.');
+    case 'endereco': return erro(res, 409, 'O endereço cadastrado mudou ou está incompleto. Confira o destino atualizado.');
   }
 }
 

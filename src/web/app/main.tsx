@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { parse } from 'valibot';
@@ -49,6 +49,7 @@ const modulos: { nome: string; grupos: { nome?: string; telas: Tela[] }[] }[] = 
   { nome: 'Estoque', grupos: [{ telas: ['estoque'] }] },
   { nome: 'Produção', grupos: [{ telas: ['producao', 'materiais', 'fracionamentos'] }] },
 ];
+const breakpointMenu = window.matchMedia('(max-width: 54rem)');
 
 function Identidade({ clara = false }: { clara?: boolean }) {
   return <div className="brand">
@@ -151,6 +152,13 @@ function App() {
   const [destino, setDestino] = useState<Tela>('pedidos');
   const [erro, setErro] = useState('');
   const [saindo, setSaindo] = useState(false);
+  const [menuMobile, setMenuMobile] = useState(breakpointMenu.matches);
+  const [menuAberto, setMenuAberto] = useState(false);
+  const [menuFechando, setMenuFechando] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
+  const botaoMenu = useRef<HTMLButtonElement>(null);
+  const botaoFecharMenu = useRef<HTMLButtonElement>(null);
+  const focoAposMenu = useRef<'menu' | 'conteudo'>('menu');
   const temSessao = Boolean(usuario);
   const perfis = usuario?.acessos ?? [];
   const permiteTela = (tela: Tela) => acessoDaTela[tela].some((acao) =>
@@ -163,6 +171,36 @@ function App() {
     })).filter(({ telas }) => telas.length > 0),
   })).filter(({ grupos }) => grupos.length > 0);
   const tela = permiteTela(destino) ? destino : navegacao[0]?.grupos[0]?.telas[0];
+  const temMenu = Boolean(tela);
+
+  useEffect(() => {
+    const mudar = (evento: MediaQueryListEvent) => {
+      setMenuMobile(evento.matches);
+      setMenuAberto(false);
+      setMenuFechando(false);
+    };
+    breakpointMenu.addEventListener('change', mudar);
+    return () => breakpointMenu.removeEventListener('change', mudar);
+  }, []);
+
+  useEffect(() => {
+    if (!menuAberto || !temSessao || !menuMobile || !temMenu) return;
+    document.documentElement.classList.add('menu-mobile-aberto');
+    return () => document.documentElement.classList.remove('menu-mobile-aberto');
+  }, [menuAberto, temSessao, menuMobile, temMenu]);
+
+  useEffect(() => {
+    if (!menuFechando) return;
+    const limite = window.setTimeout(() => menu.current?.close(), 280);
+    return () => window.clearTimeout(limite);
+  }, [menuFechando]);
+
+  useEffect(() => {
+    if (!temSessao || !tela) {
+      setMenuAberto(false);
+      setMenuFechando(false);
+    }
+  }, [temSessao, tela]);
 
   useEffect(() => {
     void api('/ambiente', (value) => parse(ambienteSchema, value)).then((resultado) => {
@@ -222,8 +260,23 @@ function App() {
 
   function abrirTela(tela: Tela) {
     setDestino(tela);
-    document.getElementById('conteudo')?.focus();
+    if (menu.current?.open) fecharMenu('conteudo');
+    else document.getElementById('conteudo')?.focus();
     window.scrollTo(0, 0);
+  }
+
+  function abrirMenu() {
+    if (!menu.current || menu.current.open) return;
+    menu.current.showModal();
+    botaoFecharMenu.current?.focus();
+    setMenuAberto(true);
+  }
+
+  function fecharMenu(foco: 'menu' | 'conteudo' = 'menu') {
+    if (menuFechando) return;
+    focoAposMenu.current = foco;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) menu.current?.close();
+    else setMenuFechando(true);
   }
 
   function itemDeMenu(destino: Tela) {
@@ -234,25 +287,51 @@ function App() {
     </button>;
   }
 
+  const itensMenu = navegacao.length > 0 && <nav aria-label="Módulos" className="nav">
+    {navegacao.map(({ nome, grupos }) => <section key={nome} className="nav-modulo" aria-label={nome}>
+      <h2 className="nav-label">{nome}</h2>
+      {grupos.map(({ nome, telas }) => nome
+        ? <div key={nome} className="nav-grupo" role="group" aria-label={nome}>
+          <span className="nav-subtitulo">{nome}</span>{telas.map(itemDeMenu)}
+        </div>
+        : telas.map(itemDeMenu))}
+    </section>)}
+  </nav>;
+
   return <>
     <a href="#conteudo" className="skip-link">Ir para o conteúdo</a>
     <FaixaAmbiente ambiente={ambiente} />
     <div className="workspace">
-      <aside className="sidebar">
-        <Identidade />
-        {navegacao.length > 0 && <nav aria-label="Módulos" className="nav">
-          {navegacao.map(({ nome, grupos }) => <section key={nome} className="nav-modulo" aria-label={nome}>
-            <h2 className="nav-label">{nome}</h2>
-            {grupos.map(({ nome, telas }) => nome
-              ? <div key={nome} className="nav-grupo" role="group" aria-label={nome}>
-                <span className="nav-subtitulo">{nome}</span>{telas.map(itemDeMenu)}
-              </div>
-              : telas.map(itemDeMenu))}
-          </section>)}
-        </nav>}
-      </aside>
+      {!menuMobile && <aside className="sidebar"><Identidade />{itensMenu}</aside>}
+      {menuMobile && itensMenu && <dialog ref={menu} id="menu-mobile" className="sidebar menu-mobile"
+        aria-label="Menu de navegação" data-fechando={menuFechando || undefined}
+        onCancel={(evento) => { evento.preventDefault(); fecharMenu(); }}
+        onClick={(evento) => { if (evento.target === evento.currentTarget) fecharMenu(); }}
+        onAnimationEnd={(evento) => {
+          if (menuFechando && evento.target === evento.currentTarget && evento.animationName === 'recolher-menu') menu.current?.close();
+        }}
+        onClose={() => {
+          setMenuAberto(false);
+          setMenuFechando(false);
+          if (focoAposMenu.current === 'conteudo') document.getElementById('conteudo')?.focus();
+          else botaoMenu.current?.focus();
+        }}>
+        <div className="menu-mobile-painel">
+          <div className="menu-mobile-cabecalho">
+            <Identidade />
+            <button type="button" className="menu-icone" ref={botaoFecharMenu} aria-label="Fechar menu" onClick={() => fecharMenu()}>
+              <Icone nome="fechar" />
+            </button>
+          </div>
+          {itensMenu}
+        </div>
+      </dialog>}
       <header className="masthead">
         <div className="masthead-title">
+          {menuMobile && itensMenu && <button type="button" className="menu-icone secondary" ref={botaoMenu}
+            aria-label="Abrir menu" aria-haspopup="dialog" aria-controls="menu-mobile" aria-expanded={menuAberto} onClick={abrirMenu}>
+            <Icone nome="menu" />
+          </button>}
           <img src={simbolo} alt="Casa das Amêndoas" className="simbolo-compacto" />
           <span className="masthead-desktop">Painel administrativo</span>
           <span className="masthead-mobile">{tela ? titulos[tela] : 'Administrativo'}</span>
