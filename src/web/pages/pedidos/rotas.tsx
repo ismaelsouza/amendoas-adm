@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { parse, safeParse } from 'valibot';
-import { editarRotaSchema, entregadoresSchema, numeroRotaSchema, rotasPedidoSchema } from '../../../contracts/rotas.js';
-import type { EditarRota, Entregadores, RotasPedido } from '../../../contracts/rotas.js';
+import { editarRotaSchema, entregadoresSchema, formatarDestino, numeroRotaSchema, rotasPedidoSchema } from '../../../contracts/rotas.js';
+import type { Entregadores, RotasPedido } from '../../../contracts/rotas.js';
 import { api, json } from '../../shared/api/index.js';
+import { EnderecoDaRota, lerDestino } from './endereco-rota.js';
 
 export function RotasDoPedido({ pedidoNumero }: { pedidoNumero: number }) {
   const rota = `/pedidos/${pedidoNumero}/rotas`;
-  const tentativa = useRef<{ dados: EditarRota; id: string } | null>(null);
+  const tentativa = useRef<{ assinatura: string; id: string } | null>(null);
   const [consulta, setConsulta] = useState<RotasPedido | null>(null);
   const [entregadores, setEntregadores] = useState<Entregadores['entregadores']>([]);
   const [carregando, setCarregando] = useState(true);
@@ -46,12 +47,14 @@ export function RotasDoPedido({ pedidoNumero }: { pedidoNumero: number }) {
     setErro('');
     setRecibo('');
     const campos = new FormData(evento.currentTarget);
-    const dados = safeParse(editarRotaSchema, { entregadorId: Number(campos.get('entregador')), destino: campos.get('destino') });
-    if (!dados.success) return setErro('Selecione o entregador e informe o destino.');
+    const destino = lerDestino(campos, consulta?.enderecoSupermercado, planejada);
+    const dados = safeParse(editarRotaSchema, { entregadorId: Number(campos.get('entregador')), destino });
+    if (!dados.success) return setErro('Selecione o entregador e confira se o endereço está completo.');
     setEnviando(true);
     const atual = dados.output;
-    if (tentativa.current?.dados.entregadorId !== atual.entregadorId || tentativa.current.dados.destino !== atual.destino) {
-      tentativa.current = { dados: atual, id: crypto.randomUUID() };
+    const assinatura = JSON.stringify(atual);
+    if (tentativa.current?.assinatura !== assinatura) {
+      tentativa.current = { assinatura, id: crypto.randomUUID() };
     }
     const resposta = await api(planejada ? `${rota}/${planejada.numero}` : rota, (valor) => parse(numeroRotaSchema, valor),
       planejada ? json('PATCH', atual) : json('POST', { ...atual, planejamentoId: tentativa.current.id }));
@@ -88,7 +91,7 @@ export function RotasDoPedido({ pedidoNumero }: { pedidoNumero: number }) {
           <option value="">Selecione um entregador</option>
           {entregadores.map(({ id, nome }) => <option key={id} value={id}>{nome}</option>)}
         </select></label>
-        <label>Destino<input name="destino" required maxLength={120} defaultValue={planejada?.destino ?? ''} /></label>
+        <EnderecoDaRota cadastro={consulta?.enderecoSupermercado} registrada={planejada} />
         <div className="actions"><button type="submit">{planejada ? 'Atualizar atribuição' : 'Atribuir rota'}</button></div>
       </fieldset>
     </form>}
@@ -96,7 +99,8 @@ export function RotasDoPedido({ pedidoNumero }: { pedidoNumero: number }) {
       <table aria-label="Atribuições da frota própria">
         <thead><tr><th scope="col">Rota</th><th scope="col">Entregador</th><th scope="col">Destino</th><th scope="col">Situação</th></tr></thead>
         <tbody>{consulta.rotas.map((registro) => <tr key={registro.numero}>
-          <th scope="row">Nº {registro.numero}</th><td>{registro.entregador}</td><td>{registro.destino}</td>
+          <th scope="row">Nº {registro.numero}</th><td>{registro.entregador}</td>
+          <td>{registro.enderecoEntrega ? formatarDestino(registro.enderecoEntrega) : registro.destino}</td>
           <td>{registro.remessaNumero === null ? consulta.podePlanejar ? 'Planejada' : 'Sem saldo pendente'
             : `Remessa nº ${registro.remessaNumero}`}</td>
         </tr>)}</tbody>
