@@ -21,6 +21,8 @@ Confirme o destino com `gh repo view --json nameWithOwner`. Fora do clone, inclu
 
 `awaiting-homologation` indica que a entrega está em HML e precisa do aceite do cliente. Registre o resultado na Issue antes de fechar. O mapa usa `wayfinder:map`; consulte suas subtarefas abertas e as dependências nativas antes de assumir uma delas.
 
+Nas Issues que afetam a operação do usuário, inclua no aceite: **Impacto na Central de Ajuda:** informe se mudou, indique os artigos e recursos a atualizar e vincule a revisão do manual. Se não houver mudança, registre o motivo. Em promoção parcial, liste o recorte aprovado antes de liberar o manual em HML.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.**
