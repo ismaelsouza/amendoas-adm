@@ -6,41 +6,55 @@ import { rateLimit } from 'express-rate-limit';
 import type { Pool } from 'mariadb';
 import multer from 'multer';
 import * as v from 'valibot';
-import { cancelarSaldoSchema, perfisCancelamento } from '../contracts/cancellations.js';
+import { permite, perfilSchema } from '../contracts/acesso.js';
+import type { Acao, Canal, Escopo } from '../contracts/acesso.js';
+import { cancelarSaldoSchema } from '../contracts/cancellations.js';
 import { cabecalhoUploadFoto, consultaProdutosSchema, editarProdutoSchema, limiteFotoBytes, novoProdutoSchema } from '../contracts/catalogo.js';
-import { perfisCorrecao, solicitarCorrecaoSchema } from '../contracts/corrections.js';
-import { recebimentoSchema } from '../contracts/delivery.js';
+import { solicitarCorrecaoSchema } from '../contracts/corrections.js';
+import { recebimentoRotaSchema, recebimentoSchema } from '../contracts/delivery.js';
 import { saidaEstoqueSchema } from '../contracts/dispatch.js';
 import { cnpjSchema, novoClienteCampoSchema } from '../contracts/field-customers.js';
 import { loginWebSchema } from '../contracts/login-web.js';
+import { criarPerfilSchema, editarPerfilSchema, situacaoContaSchema, situacaoPerfilSchema } from '../contracts/perfis.js';
 import {
   alterarUsuarioSchema, loginSchema, novoUsuarioSchema, vendaBalcaoSchema, vendaCampoSchema,
 } from '../contracts/pilot.js';
-import type { Ambiente, Perfil, Usuario } from '../contracts/pilot.js';
+import type { Ambiente, UsuarioComPerfis } from '../contracts/pilot.js';
 import { devolucaoSchema } from '../contracts/returns.js';
-import { entradaEstoqueSchema, perfisEstoque } from '../contracts/stock.js';
+import { criarRotaSchema, editarRotaSchema } from '../contracts/rotas.js';
+import { entradaEstoqueSchema } from '../contracts/stock.js';
 import {
-  alterarUsuario, consultarSessao, criarSessao, criarUsuario, encerrarSessao, listarUsuarios, sessionDurationMs,
+  alterarUsuario, consultarHistoricoDeAtribuicoes, consultarSessao, criarSessao, criarUsuario, encerrarSessao,
+  listarUsuarios, sessionDurationMs,
 } from './accounts.js';
-import type { Canal } from './accounts.js';
 import { registrarCancelamento } from './cancellations.js';
 import { cadastrarProduto, editarProduto, listarProdutos } from './catalogo.js';
 import { aprovarCorrecao, consultarCorrecoes, solicitarCorrecao } from './corrections.js';
-import { consultarEntregas, registrarRecebimento, resumoParaVendedor } from './delivery.js';
+import { consultarEntregas, registrarRecebimento, registrarRecebimentoDaRota, resumoParaVendedor } from './delivery.js';
 import { consultarExpedicao, registrarSaida } from './dispatch.js';
-import { consultarFaltasParaDespacho } from './dispatch-balance.js';
+import { consultarDemandaProducao, consultarFaltasParaDespacho } from './dispatch-balance.js';
+import { contagemMaterialSchema, entregarMateriaisSchema, solicitarMateriaisSchema } from '../contracts/materiais.js';
+import { conferirEntradaFracionamentoSchema, lancarFracionamentoSchema, pedirSugestaoSchema } from '../contracts/fracionamento.js';
+import {
+  conferirFracionamento, consultarFracionamentos, encaminharFracionamento, lancarFracionamento,
+  listarDestinosFracionamento, sugerirFracionamento,
+} from './fracionamento.js';
+import type { ResultadoFracionamento } from './fracionamento.js';
+import { confirmarEntregaMateriais, consultarMateriais, consultarSolicitacoes, registrarContagem, solicitarMateriais } from './materiais.js';
+import type { RegistroMaterial } from './materiais.js';
 import { consultarCatalogoDoCliente, listarApresentacoesDeCampo, listarClientesDeCampo } from './field-catalog.js';
 import { cadastrarClienteCampo, conferirClienteCampo, listarCadastrosPendentes, totalCadastrosPendentes } from './field-customers.js';
 import { consultarFoto, prepararFoto, removerFoto, salvarFoto } from './fotos-produto.js';
 import { confirmarPedidoCampo, consultarPedidoDoVendedor, isDuplicate, listarCadastros, listarPedidos, listarPedidosDoVendedor, registrarPedido } from './orders.js';
+import { consultarPerfil, historicoPerfil, listarPerfis, salvarPerfil } from './perfis.js';
 import { consultarDevolucoes, registrarDevolucao } from './returns.js';
+import { consultarRotaDoEntregador, consultarRotasPedido, criarRota, editarRota, listarEntregadores, listarRotasDoEntregador } from './rotas.js';
 import type { Recaptcha } from './recaptcha.js';
+import { consultarImpactoPerfil, mudarSituacaoConta, mudarSituacaoPerfil } from './situacao-acessos.js';
 import { consultarEntrada, consultarSaldos, listarApresentacoesEstoque, registrarEntrada } from './stock.js';
 
 const cookieName = 'amendoas_sessao';
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
-const filaPerfis: Perfil[] = ['administrador', 'gerente', 'estoque', 'balcao'];
-const balcaoPerfis: Perfil[] = ['administrador', 'gerente', 'balcao'];
 const validarId = v.pipe(v.string(), v.regex(/^[1-9]\d{0,9}$/), v.transform(Number), v.maxValue(4_294_967_295));
 const verificacaoIndisponivel = 'A verificação do login do ADM está indisponível. Tente novamente em instantes.';
 const lerUploadFoto = multer({
@@ -103,6 +117,40 @@ function responderCorrecao(res: Response, r: Awaited<ReturnType<typeof solicitar
     case 'itens': return erro(res, 422, 'Informe uma mudança nas quantidades ou preços vigentes. Pacotes e caixas exigem quantidades inteiras.');
     case 'cancelamento': return erro(res, 409, 'A nova quantidade seria menor que o saldo já cancelado.');
     case 'conflito': return erro(res, 409, 'Atualize o pedido e confira o histórico de correções.');
+    case 'autoria': return erro(res, 403, 'A correção precisa ser aprovada por outra pessoa com o perfil exigido.');
+  }
+}
+
+function responderRota(res: Response, resultado: Awaited<ReturnType<typeof criarRota>>): void {
+  if (typeof resultado !== 'string') {
+    res.status(resultado.criada ? 201 : 200).json({ numero: resultado.numero });
+    return;
+  }
+  switch (resultado) {
+    case 'pedido': return erro(res, 404, 'Pedido não encontrado.');
+    case 'rota': return erro(res, 404, 'Rota não encontrada neste pedido.');
+    case 'modalidade': return erro(res, 422, 'Só saídas de frota própria podem receber uma rota.');
+    case 'entregador': return erro(res, 422, 'Selecione uma conta ativa com o perfil Entregador.');
+    case 'conflito': return erro(res, 409, 'Este identificador já foi usado em outro planejamento.');
+    case 'planejada': return erro(res, 409, 'Já existe uma rota planejada para a próxima saída deste pedido.');
+    case 'semPendente': return erro(res, 409, 'O pedido precisa estar confirmado e ter saldo pendente de despacho.');
+    case 'despachada': return erro(res, 409, 'A rota já está vinculada a uma remessa e não pode ser alterada.');
+    case 'endereco': return erro(res, 409, 'O endereço cadastrado mudou ou está incompleto. Confira o destino atualizado.');
+  }
+}
+
+function responderRecebimento(res: Response, resultado: Awaited<ReturnType<typeof registrarRecebimento>>, canal: Canal): void {
+  if (resultado.success) {
+    res.status(resultado.criado ? 201 : 200).json(resultado.data);
+    return;
+  }
+  switch (resultado.error) {
+    case 'remessa': return erro(res, 404, canal === 'web' ? 'Remessa não encontrada neste pedido.' : 'Rota não encontrada.');
+    case 'perfil': return erro(res, 403, canal === 'web' ? 'O balcão só confirma recebimentos de retiradas.' : 'Seu perfil não pode confirmar este recebimento.');
+    case 'itens': return erro(res, 422, 'Para cada item, informe o total recebido e o recusado, que devem somar o despachado. Informe o motivo de cada recusa.');
+    case 'conferencia': return erro(res, 422, 'Confira o comprovante e esclareça qualquer ressalva antes de confirmar a transportadora.');
+    case 'conflito': return erro(res, 409, 'Não foi possível confirmar. Atualize e confira se o recebimento já está no histórico.');
+    case 'naoDespachada': return erro(res, 409, 'O Estoque precisa confirmar a saída física antes do recebimento.');
   }
 }
 
@@ -135,7 +183,9 @@ export function createApp(db: Pool, {
     }
   });
 
-  async function autorizar(req: Request, res: Response, canal: Canal, perfis: readonly Perfil[]): Promise<Usuario | null> {
+  async function autorizar(
+    req: Request, res: Response, canal: Canal, acao?: Acao, escopo?: Escopo,
+  ): Promise<UsuarioComPerfis | null> {
     const token = tokenDe(req, canal);
     // Distingue um usuário do outro canal de um cliente sem autenticação.
     const outroCanal = canal === 'app' ? 'web' : 'app';
@@ -149,7 +199,7 @@ export function createApp(db: Pool, {
       }
       return null;
     }
-    if (!perfis.includes(usuario.perfil)) {
+    if (acao && !permite(usuario.acessos, canal, acao, escopo)) {
       erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
       return null;
     }
@@ -181,7 +231,18 @@ export function createApp(db: Pool, {
         res.cookie(cookieName, sessao.token, { ...cookieOptions, maxAge: sessionDurationMs });
         res.json(sessao.usuario);
       } else {
-        res.json(sessao);
+        const { id, nome, login } = sessao.usuario;
+        const { acessos } = sessao.usuario;
+        const vendas = acessos.some(({ codigo, permissoes }) => codigo !== 'entregador' && permissoes.length > 0);
+        const perfil = vendas ? 'vendedor' : 'entregador';
+        res.json({
+          token: sessao.token, usuario: { id, nome, login, perfil },
+          areas: {
+            vendas,
+            entregas: permite(acessos, 'app', 'consultarRotasAtribuidas', 'proprio'),
+            confirmarRecebimento: permite(acessos, 'app', 'confirmarRecebimentoRota', 'proprio'),
+          },
+        });
       }
     });
     api.delete('/sessao/' + canal, async (req, res) => {
@@ -194,39 +255,41 @@ export function createApp(db: Pool, {
     });
   }
   api.get('/sessao/web', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', filaPerfis);
+    const usuario = await autorizar(req, res, 'web');
     if (usuario) res.json(usuario);
   });
 
   api.get('/pedidos', async (req, res) => {
-    if (!await autorizar(req, res, 'web', filaPerfis)) return;
+    if (!await autorizar(req, res, 'web', 'consultarPedidos')) return;
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarPedidos(db, cursor.output));
   });
   api.post('/pedidos/:numero/confirmacao', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', ['administrador', 'gerente']);
+    const usuario = await autorizar(req, res, 'web', 'confirmarCampo');
     if (!usuario) return;
     if (!req.is('application/json')) return erro(res, 415, 'Envie JSON.');
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
-    if (!await confirmarPedidoCampo(db, numero.output, usuario.id, agora())) return erro(res, 404, 'Pedido de campo não encontrado.');
+    const resultado = await confirmarPedidoCampo(db, numero.output, usuario, agora);
+    if (resultado === 'pedido') return erro(res, 404, 'Pedido de campo não encontrado.');
+    if (resultado === 'autoria') return erro(res, 403, 'O pedido precisa ser confirmado por outra pessoa com o perfil exigido.');
     res.sendStatus(204);
   });
   api.get('/produtos', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const consulta = v.safeParse(consultaProdutosSchema, req.query);
     if (!consulta.success) return erro(res, 400, 'Confira o termo de busca e o número da página.');
     res.json(await listarProdutos(db, consulta.output));
   });
   api.post('/produtos', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const multipart = req.is('multipart/form-data');
     if (multipart && !await receberUploadFoto(req, res)) return;
     const dados = multipart
       ? v.safeParse(dadosMultipartCadastro, req.body)
       : v.safeParse(novoProdutoSchema, req.body);
-    if (!dados.success) return erro(res, 400, 'Confira nome do produto, apresentação, unidade e preço padrão.');
+    if (!dados.success) return erro(res, 400, 'Confira nome do produto, apresentação, unidade, preço padrão e estoque mínimo.');
     const foto = req.file && await prepararFoto(req.file.buffer);
     if (foto && !foto.success) return erro(res, foto.status, foto.mensagem);
     const resultado = await cadastrarProduto(db, dados.output, foto?.data);
@@ -234,19 +297,21 @@ export function createApp(db: Pool, {
     res.status(resultado.criado ? 201 : 200).json(resultado.data);
   });
   api.patch('/produtos/:id', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     const dados = v.safeParse(editarProdutoSchema, req.body);
     if (!id.success || !dados.success) return erro(res, 400, 'Confira o nome do produto e os dados das apresentações.');
     switch (await editarProduto(db, id.output, dados.output)) {
       case 'naoEncontrado': return erro(res, 404, 'Produto não encontrado.');
       case 'desatualizado': return erro(res, 409, 'Esta ficha foi atualizada. Reabra a ficha antes de editar novamente.');
-      case 'apresentacoesInvalidas': return erro(res, 422, 'Edite apenas preços das apresentações deste produto.');
+      case 'apresentacoesInvalidas': return erro(res, 422, 'Edite apenas as apresentações deste produto.');
+      case 'minimoInvalido': return erro(res, 422, 'Informe o estoque mínimo em quantidades inteiras para pacotes e caixas.');
+      case 'materialInvalido': return erro(res, 422, 'Informe o tipo do material de uso interno. A unidade de contagem é exclusiva de uso interno.');
       case 'salvo': res.sendStatus(204);
     }
   });
   api.get('/produtos/:id/foto', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     if (!id.success) return erro(res, 400, 'Confira o produto.');
     const foto = await consultarFoto(db, id.output);
@@ -254,7 +319,7 @@ export function createApp(db: Pool, {
     res.type('image/webp').set('X-Content-Type-Options', 'nosniff').end(foto);
   });
   api.put('/produtos/:id/foto', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     if (!id.success) return erro(res, 400, 'Confira o produto.');
     if (!req.is('multipart/form-data')) return erro(res, 415, 'Escolha um arquivo de foto.');
@@ -266,25 +331,25 @@ export function createApp(db: Pool, {
     res.json({ versao: foto.data.versao });
   });
   api.delete('/produtos/:id/foto', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'gerirProdutos')) return;
     const id = v.safeParse(validarId, req.params.id);
     if (!id.success) return erro(res, 400, 'Confira o produto.');
     await removerFoto(db, id.output);
     res.sendStatus(204);
   });
   api.get('/cadastros/balcao', async (req, res) => {
-    if (await autorizar(req, res, 'web', balcaoPerfis)) res.json(await listarCadastros(db));
+    if (await autorizar(req, res, 'web', 'consultarCadastrosBalcao')) res.json(await listarCadastros(db));
   });
   api.get('/cadastros/campo/catalogo', async (req, res) => {
-    if (!await autorizar(req, res, 'app', ['vendedor'])) return;
+    if (!await autorizar(req, res, 'app', 'consultarCadastrosCampo')) return;
     res.json({ apresentacoes: await listarApresentacoesDeCampo(db, null) });
   });
   api.get('/cadastros/campo/clientes', async (req, res) => {
-    if (!await autorizar(req, res, 'app', ['vendedor'])) return;
+    if (!await autorizar(req, res, 'app', 'consultarCadastrosCampo')) return;
     res.json({ clientes: await listarClientesDeCampo(db) });
   });
   api.get('/cadastros/campo/cliente', async (req, res) => {
-    if (!await autorizar(req, res, 'app', ['vendedor'])) return;
+    if (!await autorizar(req, res, 'app', 'consultarCadastrosCampo')) return;
     const porId = req.query.id !== undefined;
     if (porId && req.query.cnpj !== undefined) return erro(res, 400, 'Informe só o CNPJ ou o ID do cliente.');
     const chave = porId ? v.safeParse(validarId, req.query.id) : v.safeParse(cnpjSchema, req.query.cnpj);
@@ -294,7 +359,7 @@ export function createApp(db: Pool, {
     res.json(catalogo);
   });
   api.post('/cadastros/campo/cliente', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'cadastrarClienteCampo');
     if (!vendedor) return;
     const dados = v.safeParse(novoClienteCampoSchema, req.body);
     if (!dados.success) return erro(res, 400, 'Confira o CNPJ, o nome, o telefone com DDD e o endereço completo.');
@@ -303,17 +368,17 @@ export function createApp(db: Pool, {
     res.status(201).json(catalogo);
   });
   api.get('/cadastros/conferencia', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'conferirCadastros')) return;
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarCadastrosPendentes(db, cursor.output));
   });
   api.get('/cadastros/conferencia/total', async (req, res) => {
-    if (!await autorizar(req, res, 'web', ['administrador'])) return;
+    if (!await autorizar(req, res, 'web', 'conferirCadastros')) return;
     res.json({ total: await totalCadastrosPendentes(db) });
   });
   api.post('/cadastros/conferencia/:cliente/conferir', async (req, res) => {
-    const administrador = await autorizar(req, res, 'web', ['administrador']);
+    const administrador = await autorizar(req, res, 'web', 'conferirCadastros');
     if (!administrador) return;
     const cliente = v.safeParse(validarId, req.params.cliente);
     if (!cliente.success) return erro(res, 400, 'Cliente inválido.');
@@ -321,14 +386,14 @@ export function createApp(db: Pool, {
     res.sendStatus(204);
   });
   api.get('/pedidos/campo', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarPedidos', 'proprio');
     if (!vendedor) return;
     const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
     if (!cursor.success) return erro(res, 400, 'Página inválida.');
     res.json(await listarPedidosDoVendedor(db, vendedor.id, cursor.output));
   });
   api.get('/pedidos/campo/:numero/entregas', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarEntregas', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Número do pedido inválido.');
@@ -337,7 +402,7 @@ export function createApp(db: Pool, {
     res.json(resumoParaVendedor(entrega));
   });
   api.get('/pedidos/campo/:numero', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarPedidos', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Número do pedido inválido.');
@@ -346,16 +411,16 @@ export function createApp(db: Pool, {
     res.json(pedido);
   });
   api.get('/pedidos/campo/:numero/correcoes', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'consultarCorrecoes', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const r = await consultarCorrecoes(db, numero.output, vendedor.id);
     if (!r) return erro(res, 404, 'Pedido não encontrado.');
-    res.json({ ...r, correcoes: r.correcoes.map(({ autorizadaPor: _, solicitadaPor: __, ...correcao }) => correcao) });
+    res.json({ ...r, correcoes: r.correcoes.map(({ autorizadaPor: _, solicitadaPor: __, motivoAutorizacao: ___, ...correcao }) => correcao) });
   });
   api.post('/pedidos/campo/:numero/correcoes', async (req, res) => {
-    const vendedor = await autorizar(req, res, 'app', ['vendedor']);
+    const vendedor = await autorizar(req, res, 'app', 'solicitarCorrecao', 'proprio');
     if (!vendedor) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const dados = v.safeParse(solicitarCorrecaoSchema, req.body);
@@ -365,8 +430,8 @@ export function createApp(db: Pool, {
   for (const origem of ['balcao', 'campo'] as const) {
     api.post('/pedidos/' + origem, async (req, res) => {
       const usuario = origem === 'campo'
-        ? await autorizar(req, res, 'app', ['vendedor'])
-        : await autorizar(req, res, 'web', balcaoPerfis);
+        ? await autorizar(req, res, 'app', 'registrarCampo')
+        : await autorizar(req, res, 'web', 'registrarBalcao');
       if (!usuario) return;
       const dados = origem === 'campo'
         ? v.safeParse(vendaCampoSchema, req.body)
@@ -385,8 +450,58 @@ export function createApp(db: Pool, {
     });
   }
 
+  api.get('/rotas/entregadores', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'atribuirRotas')) res.json(await listarEntregadores(db));
+  });
+  api.get('/pedidos/:numero/rotas', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'atribuirRotas')) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
+    const rotas = await consultarRotasPedido(db, numero.output);
+    if (!rotas) return erro(res, 404, 'Pedido não encontrado.');
+    res.json(rotas);
+  });
+  api.post('/pedidos/:numero/rotas', async (req, res) => {
+    const operador = await autorizar(req, res, 'web', 'atribuirRotas');
+    if (!operador) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const dados = v.safeParse(criarRotaSchema, req.body);
+    if (!numero.success || !dados.success) return erro(res, 400, 'Confira o pedido, o entregador e o destino.');
+    responderRota(res, await criarRota(db, numero.output, operador.id, dados.output, agora()));
+  });
+  api.patch('/pedidos/:numero/rotas/:rota', async (req, res) => {
+    const operador = await autorizar(req, res, 'web', 'atribuirRotas');
+    if (!operador) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const rota = v.safeParse(validarId, req.params.rota);
+    const dados = v.safeParse(editarRotaSchema, req.body);
+    if (!numero.success || !rota.success || !dados.success) return erro(res, 400, 'Confira o pedido, a rota, o entregador e o destino.');
+    responderRota(res, await editarRota(db, numero.output, rota.output, operador.id, dados.output, agora()));
+  });
+  api.get('/entregador/rotas', async (req, res) => {
+    const entregador = await autorizar(req, res, 'app', 'consultarRotasAtribuidas', 'proprio');
+    if (entregador) res.json(await listarRotasDoEntregador(db, entregador.id));
+  });
+  api.get('/entregador/rotas/:rota', async (req, res) => {
+    const entregador = await autorizar(req, res, 'app', 'consultarRotasAtribuidas', 'proprio');
+    if (!entregador) return;
+    const numero = v.safeParse(validarId, req.params.rota);
+    if (!numero.success) return erro(res, 400, 'Confira o número da rota.');
+    const rota = await consultarRotaDoEntregador(db, entregador.id, numero.output, agora());
+    if (!rota) return erro(res, 404, 'Rota não encontrada.');
+    res.json(rota);
+  });
+  api.post('/entregador/rotas/:rota/recebimento', async (req, res) => {
+    const entregador = await autorizar(req, res, 'app', 'confirmarRecebimentoRota', 'proprio');
+    if (!entregador) return;
+    const rota = v.safeParse(validarId, req.params.rota);
+    const dados = v.safeParse(recebimentoRotaSchema, req.body);
+    if (!rota.success || !dados.success) return erro(res, 400, 'Confira a rota e os dados do recebimento.');
+    responderRecebimento(res, await registrarRecebimentoDaRota(db, entregador, rota.output, dados.output, agora), 'app');
+  });
+
   api.get('/pedidos/:numero/saidas', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarSaida')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const expedicao = await consultarExpedicao(db, numero.output, agora());
@@ -394,7 +509,7 @@ export function createApp(db: Pool, {
     res.json(expedicao);
   });
   api.post('/pedidos/:numero/saidas', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisEstoque);
+    const usuario = await autorizar(req, res, 'web', 'registrarSaida');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const dados = v.safeParse(saidaEstoqueSchema, req.body);
@@ -414,11 +529,13 @@ export function createApp(db: Pool, {
       case 'saldo': return erro(res, 409, 'Um lote venceu ou não tem saldo suficiente. Atualize o pedido e confira a saída.');
       case 'conflito': return erro(res, 409, 'O identificador já pertence a outra saída.');
       case 'concorrencia': return erro(res, 409, 'Houve outra movimentação ao mesmo tempo. Atualize o pedido e confira a saída.');
+      case 'rotaMudou': return erro(res, 409, 'A rota para esta saída mudou. Atualize a sugestão e confira a atribuição.');
+      case 'rotaModalidade': return erro(res, 422, 'Só saídas de frota própria podem vincular uma rota.');
     }
   });
 
   api.get('/pedidos/:numero/entregas', async (req, res) => {
-    if (!await autorizar(req, res, 'web', filaPerfis)) return;
+    if (!await autorizar(req, res, 'web', 'consultarEntregas')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const entregas = await consultarEntregas(db, numero.output);
@@ -426,7 +543,7 @@ export function createApp(db: Pool, {
     res.json(entregas);
   });
   api.get('/pedidos/:numero/correcoes', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisCorrecao)) return;
+    if (!await autorizar(req, res, 'web', 'consultarCorrecoes')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número do pedido.');
     const r = await consultarCorrecoes(db, numero.output);
@@ -434,7 +551,7 @@ export function createApp(db: Pool, {
     res.json(r);
   });
   api.post('/pedidos/:numero/correcoes/:correcao/aprovacao', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisCorrecao);
+    const usuario = await autorizar(req, res, 'web', 'aprovarCorrecao');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const correcao = v.safeParse(validarId, req.params.correcao);
@@ -442,7 +559,7 @@ export function createApp(db: Pool, {
     responderCorrecao(res, await aprovarCorrecao(db, usuario, numero.output, correcao.output, agora));
   });
   api.post('/pedidos/:numero/cancelamentos', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisCancelamento);
+    const usuario = await autorizar(req, res, 'web', 'cancelarPendente');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const dados = v.safeParse(cancelarSaldoSchema, req.body);
@@ -460,28 +577,17 @@ export function createApp(db: Pool, {
     }
   });
   api.post('/pedidos/:numero/saidas/:saida/recebimento', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', filaPerfis);
+    const usuario = await autorizar(req, res, 'web', 'confirmarRecebimento', 'retirada');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const saida = v.safeParse(validarId, req.params.saida);
     const dados = v.safeParse(recebimentoSchema, req.body);
     if (!numero.success || !saida.success || !dados.success) return erro(res, 400, 'Confira a remessa e os dados do recebimento.');
-    const resultado = await registrarRecebimento(db, usuario, numero.output, saida.output, dados.output, agora);
-    if (resultado.success) {
-      res.status(resultado.criado ? 201 : 200).json(resultado.data);
-      return;
-    }
-    switch (resultado.error) {
-      case 'remessa': return erro(res, 404, 'Remessa não encontrada neste pedido.');
-      case 'perfil': return erro(res, 403, 'O balcão só confirma recebimentos de retiradas.');
-      case 'itens': return erro(res, 422, 'Para cada item, informe o total recebido e o recusado, que devem somar o despachado. Informe o motivo de cada recusa.');
-      case 'conferencia': return erro(res, 422, 'Confira o comprovante e esclareça qualquer ressalva antes de confirmar a transportadora.');
-      case 'conflito': return erro(res, 409, 'Não foi possível confirmar. Atualize e confira se o recebimento já está no histórico.');
-    }
+    responderRecebimento(res, await registrarRecebimento(db, usuario, numero.output, saida.output, dados.output, agora), 'web');
   });
 
   api.get('/pedidos/:numero/saidas/:saida/devolucoes', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarDevolucoes')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const saida = v.safeParse(validarId, req.params.saida);
     if (!numero.success || !saida.success) return erro(res, 400, 'Confira o pedido e a remessa.');
@@ -490,7 +596,7 @@ export function createApp(db: Pool, {
     res.json(resultado);
   });
   api.post('/pedidos/:numero/saidas/:saida/devolucoes', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisEstoque);
+    const usuario = await autorizar(req, res, 'web', 'registrarDevolucao');
     if (!usuario) return;
     const numero = v.safeParse(validarId, req.params.numero);
     const saida = v.safeParse(validarId, req.params.saida);
@@ -512,13 +618,105 @@ export function createApp(db: Pool, {
   });
 
   api.get('/estoque/apresentacoes', async (req, res) => {
-    if (await autorizar(req, res, 'web', perfisEstoque)) res.json(await listarApresentacoesEstoque(db));
+    const usuario = await autorizar(req, res, 'web');
+    if (!usuario) return;
+    if (!permite(usuario.acessos, 'web', 'consultarEstoque') && !permite(usuario.acessos, 'web', 'registrarEntrada')) {
+      return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+    }
+    res.json(await listarApresentacoesEstoque(db));
   });
   api.get('/estoque/faltas-para-despacho', async (req, res) => {
-    if (await autorizar(req, res, 'web', perfisEstoque)) res.json(await consultarFaltasParaDespacho(db, agora()));
+    if (await autorizar(req, res, 'web', 'consultarEstoque')) res.json(await consultarFaltasParaDespacho(db, agora()));
+  });
+  api.get('/producao/demanda', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarDemandaProducao')) res.json(await consultarDemandaProducao(db, agora()));
+  });
+  function responderMaterial(res: Response, resultado: RegistroMaterial | ResultadoFracionamento): void {
+    if (typeof resultado !== 'string') {
+      res.status(resultado.criado ? 201 : 200).json({ numero: resultado.numero });
+      return;
+    }
+    switch (resultado) {
+      case 'cadastro': return erro(res, 422, 'Confira os materiais e os lotes selecionados.');
+      case 'quantidade': return erro(res, 422, 'Informe lote e validade para kg. Materiais contados exigem quantidade inteira.');
+      case 'contado': return erro(res, 409, 'Esse material já tem saldo ou contagem nesse local.');
+      case 'saldo': return erro(res, 409, 'Confira o saldo apto do lote e a quantidade ainda pendente.');
+      case 'conflito': return erro(res, 409, 'Este identificador já foi usado em outro envio.');
+      case 'naoEncontrado': return erro(res, 404, 'Solicitação não encontrada.');
+      case 'peso': return erro(res, 422, 'Cada lote deve ter peso suficiente para as unidades inteiras informadas, além da perda.');
+      case 'estado': return erro(res, 409, 'A chefia precisa encaminhar o fracionamento antes da conferência de entrada.');
+      case 'vencido': return erro(res, 409, 'O lote vencido não pode ser liberado como apto.');
+    }
+  }
+  api.get('/materiais', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarMateriais')) res.json(await consultarMateriais(db, agora()));
+  });
+  api.get('/materiais/solicitacoes', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarMateriais')) res.json(await consultarSolicitacoes(db));
+  });
+  api.post('/materiais/contagens', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'registrarContagemMaterial');
+    if (!usuario) return;
+    const dados = v.safeParse(contagemMaterialSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira material, local e quantidades da contagem.');
+    responderMaterial(res, await registrarContagem(db, usuario, dados.output, agora()));
+  });
+  api.post('/materiais/solicitacoes', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'solicitarMateriais');
+    if (!usuario) return;
+    const dados = v.safeParse(solicitarMateriaisSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira os materiais e as quantidades.');
+    responderMaterial(res, await solicitarMateriais(db, usuario, dados.output, agora()));
+  });
+  api.post('/materiais/solicitacoes/:numero/entregas', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'entregarMateriais');
+    if (!usuario) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const dados = v.safeParse(entregarMateriaisSchema, req.body);
+    if (!numero.success || !dados.success) return erro(res, 400, 'Confira a solicitação, os lotes e as quantidades.');
+    responderMaterial(res, await confirmarEntregaMateriais(db, usuario, numero.output, dados.output, agora()));
+  });
+  api.get('/producao/fracionamentos', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'consultarFracionamentos')) res.json(await consultarFracionamentos(db));
+  });
+  api.get('/producao/fracionamentos/destinos', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'lancarFracionamento')) res.json(await listarDestinosFracionamento(db));
+  });
+  api.post('/producao/fracionamentos/sugestao', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'lancarFracionamento')) return;
+    const dados = v.safeParse(pedirSugestaoSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira matéria-prima, quantidade e peso por unidade.');
+    res.json(await sugerirFracionamento(db, dados.output, agora()));
+  });
+  api.post('/producao/fracionamentos', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'lancarFracionamento');
+    if (!usuario) return;
+    const dados = v.safeParse(lancarFracionamentoSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira os lotes, pesos, quantidades, validades e motivos de perda.');
+    responderMaterial(res, await lancarFracionamento(db, usuario, dados.output, agora()));
+  });
+  api.post('/producao/fracionamentos/:numero/encaminhamento', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'encaminharFracionamento');
+    if (!usuario) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    if (!numero.success) return erro(res, 400, 'Confira o número do fracionamento.');
+    const resultado = await encaminharFracionamento(db, numero.output, usuario, agora());
+    if (resultado === 'naoEncontrado') return erro(res, 404, 'Fracionamento não encontrado.');
+    responderMaterial(res, resultado);
+  });
+  api.post('/producao/fracionamentos/:numero/entrada', async (req, res) => {
+    const usuario = await autorizar(req, res, 'web', 'conferirFracionamento');
+    if (!usuario) return;
+    const numero = v.safeParse(validarId, req.params.numero);
+    const dados = v.safeParse(conferirEntradaFracionamentoSchema, req.body);
+    if (!numero.success || !dados.success) return erro(res, 400, 'Informe a quantidade apta de cada grupo.');
+    const resultado = await conferirFracionamento(db, numero.output, usuario, dados.output, agora());
+    if (resultado === 'naoEncontrado') return erro(res, 404, 'Fracionamento não encontrado.');
+    if (resultado === 'quantidade') return erro(res, 422, 'Informe para cada grupo uma quantidade apta até o total produzido.');
+    responderMaterial(res, resultado);
   });
   api.get('/estoque/saldos/:apresentacaoId', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarEstoque')) return;
     const id = v.safeParse(validarId, req.params.apresentacaoId);
     if (!id.success) return erro(res, 400, 'Confira a apresentação.');
     const saldos = await consultarSaldos(db, id.output, agora());
@@ -526,7 +724,7 @@ export function createApp(db: Pool, {
     res.json(saldos);
   });
   api.get('/estoque/entradas/:numero', async (req, res) => {
-    if (!await autorizar(req, res, 'web', perfisEstoque)) return;
+    if (!await autorizar(req, res, 'web', 'consultarEstoque')) return;
     const numero = v.safeParse(validarId, req.params.numero);
     if (!numero.success) return erro(res, 400, 'Confira o número da entrada.');
     const entrada = await consultarEntrada(db, numero.output);
@@ -534,7 +732,7 @@ export function createApp(db: Pool, {
     res.json(entrada);
   });
   api.post('/estoque/entradas', async (req, res) => {
-    const usuario = await autorizar(req, res, 'web', perfisEstoque);
+    const usuario = await autorizar(req, res, 'web', 'registrarEntrada');
     if (!usuario) return;
     const dados = v.safeParse(entradaEstoqueSchema, req.body);
     if (!dados.success) return erro(res, 400, 'Confira apresentação, códigos, validades e quantidades. Não repita lote e validade.');
@@ -548,30 +746,113 @@ export function createApp(db: Pool, {
   });
 
   api.get('/usuarios', async (req, res) => {
-    if (await autorizar(req, res, 'web', ['administrador'])) res.json({ usuarios: await listarUsuarios(db) });
+    if (await autorizar(req, res, 'web', 'gerirUsuarios')) res.json({ usuarios: await listarUsuarios(db) });
+  });
+  api.get('/perfis', async (req, res) => {
+    if (await autorizar(req, res, 'web', 'gerirUsuarios')) res.json({ perfis: await listarPerfis(db) });
+  });
+  api.get('/perfis/:codigo/historico', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'gerirUsuarios')) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
+    if (!codigo.success || !cursor.success) return erro(res, 400, 'Confira o perfil e a página.');
+    if (!await consultarPerfil(db, codigo.output)) return erro(res, 404, 'Perfil não encontrado.');
+    res.json(await historicoPerfil(db, codigo.output, cursor.output));
+  });
+  function responderPerfil(res: Response, resultado: Awaited<ReturnType<typeof salvarPerfil>>, status: number): void {
+    if (resultado.success) { res.status(status).json(resultado.data); return; }
+    switch (resultado.error) {
+      case 'permissao': return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+      case 'protegido': return erro(res, 409, 'O perfil Administrador é protegido.');
+      case 'invalido': return erro(res, 400, 'Confira as permissões disponíveis para o perfil e o canal.');
+      case 'naoEncontrado': return erro(res, 404, 'Perfil não encontrado.');
+    }
+  }
+  api.post('/perfis', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const dados = v.safeParse(criarPerfilSchema, req.body);
+    if (!dados.success) return erro(res, 400, 'Confira nome, canal e permissões.');
+    responderPerfil(res, await salvarPerfil(db, autor.id, { canal: dados.output.canal }, dados.output, agora), 201);
+  });
+  api.patch('/perfis/:codigo', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    const dados = v.safeParse(editarPerfilSchema, req.body);
+    if (!codigo.success || !dados.success) return erro(res, 400, 'Confira nome e permissões.');
+    responderPerfil(res, await salvarPerfil(db, autor.id, { codigo: codigo.output }, dados.output, agora), 200);
+  });
+  function responderSituacao(res: Response, resultado: Awaited<ReturnType<typeof mudarSituacaoConta>>): void {
+    switch (resultado) {
+      case 'salvo': res.json({ salvo: true }); return;
+      case 'permissao': return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+      case 'protegido': return erro(res, 409, 'O Administrador precisa manter seu acesso.');
+      case 'invalido': return erro(res, 400, 'Selecione somente os vínculos disponíveis na revisão.');
+      case 'naoEncontrado': return erro(res, 404, 'Registro não encontrado.');
+      case 'desatualizado': return erro(res, 409, 'Os vínculos ou a situação mudaram. Reabra a revisão antes de confirmar.');
+    }
+  }
+  api.get('/perfis/:codigo/situacao', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'gerirUsuarios')) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    if (!codigo.success) return erro(res, 400, 'Confira o perfil.');
+    const dados = await consultarImpactoPerfil(db, codigo.output);
+    if (!dados) return erro(res, 404, 'Perfil não encontrado.');
+    res.json(dados);
+  });
+  api.patch('/perfis/:codigo/situacao', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const codigo = v.safeParse(perfilSchema, req.params.codigo);
+    const dados = v.safeParse(situacaoPerfilSchema, req.body);
+    if (!codigo.success || !dados.success) return erro(res, 400, 'Confira o perfil e as contas revisadas.');
+    responderSituacao(res, await mudarSituacaoPerfil(db, autor.id, codigo.output, dados.output, agora));
+  });
+  api.patch('/usuarios/:id/situacao', async (req, res) => {
+    const autor = await autorizar(req, res, 'web', 'gerirUsuarios');
+    if (!autor) return;
+    const id = v.safeParse(validarId, req.params.id);
+    const dados = v.safeParse(situacaoContaSchema, req.body);
+    if (!id.success || !dados.success) return erro(res, 400, 'Confira a conta e os perfis revisados.');
+    responderSituacao(res, await mudarSituacaoConta(db, autor.id, id.output, dados.output, agora));
+  });
+  api.get('/usuarios/:id/historico-de-atribuicoes', async (req, res) => {
+    if (!await autorizar(req, res, 'web', 'gerirUsuarios')) return;
+    const id = v.safeParse(validarId, req.params.id);
+    const cursor = v.safeParse(v.optional(validarId), req.query.antesDe);
+    if (!id.success || !cursor.success) return erro(res, 400, 'Confira o usuário e a página.');
+    res.json(await consultarHistoricoDeAtribuicoes(db, id.output, cursor.output));
   });
   api.post('/usuarios', async (req, res) => {
-    const administrador = await autorizar(req, res, 'web', ['administrador']);
+    const administrador = await autorizar(req, res, 'web', 'gerirUsuarios');
     if (!administrador) return;
     const dados = v.safeParse(novoUsuarioSchema, req.body);
-    if (!dados.success) return erro(res, 400, 'Confira nome, login, perfil e senha de pelo menos 12 caracteres.');
-    const usuario = await criarUsuario(db, administrador.id, dados.output);
-    if (!usuario) return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
-    res.status(201).json(usuario);
+    if (!dados.success) return erro(res, 400, 'Confira nome, login, perfis e senha de pelo menos 12 caracteres.');
+    const resultado = await criarUsuario(db, administrador.id, dados.output, agora);
+    if (!resultado.success) {
+      if (resultado.error === 'perfisInvalidos') return erro(res, 400, 'Escolha perfis existentes e disponíveis.');
+      return erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+    }
+    res.status(201).json(resultado.data);
   });
   api.patch('/usuarios/:id', async (req, res) => {
-    const administrador = await autorizar(req, res, 'web', ['administrador']);
+    const administrador = await autorizar(req, res, 'web', 'gerirUsuarios');
     if (!administrador) return;
     const id = v.safeParse(validarId, req.params.id);
     const dados = v.safeParse(alterarUsuarioSchema, req.body);
-    if (!id.success || !dados.success) return erro(res, 400, 'Confira os dados do usuário.');
-    const resultado = await alterarUsuario(db, administrador, id.output, dados.output);
+    if (!id.success || !dados.success) return erro(res, 400, 'Confira os dados do usuário e os perfis de acesso.');
+    const resultado = await alterarUsuario(db, administrador.id, id.output, dados.output, agora);
     if (resultado.success) {
       res.json(resultado.data);
     } else if (resultado.error === 'perfilProprio') {
       erro(res, 409, 'O administrador precisa manter o próprio perfil.');
     } else if (resultado.error === 'permissao') {
       erro(res, 403, 'Seu perfil não tem acesso a esta operação.');
+    } else if (resultado.error === 'perfisInvalidos') {
+      erro(res, 400, 'Escolha perfis existentes e disponíveis.');
+    } else if (resultado.error === 'contaInativa') {
+      erro(res, 409, 'Reative a conta antes de editar.');
     } else {
       erro(res, 404, 'Usuário não encontrado.');
     }

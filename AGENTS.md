@@ -5,6 +5,7 @@
 - Ao fechar ou alterar uma decisão, atualize `ESSENTIALS.md` no mesmo trabalho. Registre a data, a regra, o motivo quando conhecido, a evidência da confirmação e a Issue. Se a regra mudar, identifique a decisão substituída no histórico.
 - Antes de encerrar uma sessão com avanço no projeto, atualize as pendências e o próximo passo. Se uma alteração for publicada no GitHub, verifique a branch ou o pull request para que outra máquina consiga recuperá-la.
 - Use exemplos fictícios nos arquivos versionados. Mantenha senhas, chaves e registros reais de clientes fora do Git.
+- Toda alteração que impacte funcionalidades, interfaces, permissões ou fluxos operacionais dos usuários deverá avaliar e, quando necessário, atualizar a Central de Ajuda na mesma entrega. A documentação faz parte dos critérios de conclusão da funcionalidade. Registre o impacto na Issue e, quando houver, vincule a revisão dos artigos, imagens, fluxos, FAQ e busca.
 
 ## Agent skills
 

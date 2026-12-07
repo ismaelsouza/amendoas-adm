@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
-import type { Entregas, Recebimento } from '../contracts/delivery.js';
-import type { Usuario } from '../contracts/pilot.js';
+import type { Entregas, Recebimento, RecebimentoRota, RecebimentoRotaRegistrado } from '../contracts/delivery.js';
+import { permite } from '../contracts/acesso.js';
+import type { UsuarioComPerfis } from '../contracts/pilot.js';
 import { consultarCancelamentos } from './cancellations.js';
 import { pendenteDeDespacho } from './dispatch-balance.js';
 import { isDuplicate } from './orders.js';
@@ -11,7 +12,7 @@ type Remessa = Entregas['remessas'][number];
 type Registro = NonNullable<Remessa['recebimento']>;
 type Linha = Remessa['itens'][number] & { saidaNumero: number; preco: number };
 type Resultado = { success: true; criado: boolean; data: { recebimentoId: string; numero: number } }
-  | { success: false; error: 'remessa' | 'perfil' | 'itens' | 'conferencia' | 'conflito' };
+  | { success: false; error: 'remessa' | 'perfil' | 'itens' | 'conferencia' | 'conflito' | 'naoDespachada' };
 
 async function itensDespachados(c: PoolConnection, pedido: number, saida: number | null): Promise<Linha[]> {
   return c.query<Linha[]>(
@@ -147,8 +148,39 @@ export function resumoParaVendedor(entrega: Entregas) {
   };
 }
 
+export async function consultarRecebimentoDaRota(conexao: PoolConnection, remessa: number): Promise<RecebimentoRotaRegistrado | null> {
+  type Item = RecebimentoRotaRegistrado['itens'][number];
+  type RegistroApp = Pick<RecebimentoRotaRegistrado, 'numero' | 'confirmadoEm'>;
+  const linhas = await conexao.query<(RegistroApp & Omit<Item, 'repor'> & { repor: number; unidade: Entregas['itens'][number]['unidade'] })[]>(`
+    SELECT r.numero, r.confirmado_em AS confirmadoEm, x.apresentacao_id AS apresentacaoId, x.recebida, x.recusada,
+      x.motivo, x.repor, i.unidade
+    FROM recebimentos_remessa r JOIN saidas_estoque s ON s.numero = r.saida_numero
+    JOIN itens_recebimento_remessa x ON x.recebimento_numero = r.numero
+    JOIN itens_pedido i ON i.pedido_numero = s.pedido_numero AND i.apresentacao_id = x.apresentacao_id
+    WHERE r.saida_numero = ? ORDER BY x.apresentacao_id`, [remessa]);
+  const [registro] = linhas;
+  if (!registro) return null;
+  return { numero: registro.numero, confirmadoEm: registro.confirmadoEm,
+    itens: linhas.map(({ apresentacaoId, unidade, recebida, recusada, motivo, repor }) => ({
+      apresentacaoId, recebida: formatar(milesimos(recebida), unidade), recusada: formatar(milesimos(recusada), unidade),
+      motivo, repor: Boolean(repor),
+    })) };
+}
+
+export async function registrarRecebimentoDaRota(
+  db: Pool, usuario: UsuarioComPerfis, rota: number, dados: RecebimentoRota, agora: () => Date,
+): Promise<Resultado> {
+  if (!permite(usuario.acessos, 'app', 'confirmarRecebimentoRota', 'proprio')) return { success: false, error: 'perfil' };
+  const [vinculo] = await db.query<{ pedido: number; remessa: number | null }[]>(`
+    SELECT pedido_numero AS pedido, remessa_numero AS remessa FROM rotas_frota WHERE numero = ? AND entregador_id = ?`,
+    [rota, usuario.id]);
+  if (!vinculo) return { success: false, error: 'remessa' };
+  if (vinculo.remessa === null) return { success: false, error: 'naoDespachada' };
+  return registrarRecebimento(db, usuario, vinculo.pedido, vinculo.remessa, dados, agora, rota);
+}
+
 export async function registrarRecebimento(
-  db: Pool, usuario: Usuario, pedido: number, saida: number, dados: Recebimento, agora: () => Date,
+  db: Pool, usuario: UsuarioComPerfis, pedido: number, saida: number, dados: Recebimento, agora: () => Date, rota?: number,
 ): Promise<Resultado> {
   const { recebimentoId, conferencia } = dados;
   const itens = dados.itens.map((item) => ({
@@ -192,7 +224,19 @@ export async function registrarRecebimento(
       'SELECT modalidade FROM saidas_estoque WHERE numero = ? AND pedido_numero = ?', [saida, pedido],
     );
     if (!remessa) return { success: false, error: 'remessa' };
-    if (usuario.perfil === 'balcao' && remessa.modalidade !== 'retirada') return { success: false, error: 'perfil' };
+    if (rota === undefined) {
+      const escopo = remessa.modalidade === 'retirada' ? 'retirada' : 'operacao';
+      if (!permite(usuario.acessos, 'web', 'confirmarRecebimento', escopo)) return { success: false, error: 'perfil' };
+    } else {
+      if (remessa.modalidade !== 'frota_propria') return { success: false, error: 'remessa' };
+      const [vinculo] = await c.query<{ numero: number }[]>(`SELECT r.numero FROM rotas_frota r
+        JOIN usuarios u ON u.id = r.entregador_id AND u.ativo
+        JOIN usuarios_perfis up ON up.usuario_id = u.id AND up.ativo
+        JOIN perfis p ON p.codigo = up.perfil_codigo AND p.ativo AND p.canal = 'app'
+        WHERE r.numero = ? AND r.pedido_numero = ? AND r.remessa_numero = ? AND r.entregador_id = ?
+          AND p.codigo = 'entregador' LOCK IN SHARE MODE`, [rota, pedido, saida, usuario.id]);
+      if (!vinculo) return { success: false, error: 'remessa' };
+    }
     const recuperado = await recuperar();
     if (recuperado) return recuperado;
     const [confirmado] = await c.query('SELECT numero FROM recebimentos_remessa WHERE saida_numero = ?', [saida]);

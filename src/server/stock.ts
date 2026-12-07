@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Pool } from 'mariadb';
+import type { Pool, PoolConnection } from 'mariadb';
 import type { Usuario } from '../contracts/pilot.js';
 import type { ApresentacoesEstoque, DetalheEntrada, EntradaEstoque, SaldosEstoque } from '../contracts/stock.js';
 import { isDuplicate } from './orders.js';
@@ -25,6 +25,31 @@ function mostrarQuantidade(quantidade: string, unidade: Apresentacao['unidade'])
   return unidade === 'kg' ? quantidade : quantidade.split('.')[0] ?? '0';
 }
 
+type LoteDeEntrada = EntradaEstoque['lotes'][number] & { origemLoteId?: number };
+export async function gravarEntrada(
+  conexao: PoolConnection, produto: Apresentacao, usuario: Usuario, entradaId: string,
+  lotes: LoteDeEntrada[], agora: Date, conteudo: string,
+): Promise<{ numero: number; lotes: number[] }> {
+  const insercao = await conexao.query<{ insertId: bigint }>(
+    `INSERT INTO entradas_estoque (entrada_id, usuario_id, responsavel, apresentacao_id, apresentacao, unidade,
+      recebido_em, conteudo_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [entradaId, usuario.id, usuario.nome, produto.id, produto.apresentacao, produto.unidade, agora.toISOString(), conteudo],
+  );
+  const numero = Number(insercao.insertId);
+  const ids: number[] = [];
+  for (const lote of lotes) {
+    const saldo = await conexao.query<{ insertId: bigint }>(
+      `INSERT INTO lotes_estoque (apresentacao_id, validade, codigo, saldo, lote_origem_id) VALUES (?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), saldo = saldo + VALUES(saldo)`,
+      [produto.id, lote.validade, lote.codigo, lote.quantidade, lote.origemLoteId ?? 0],
+    );
+    await conexao.query('INSERT INTO itens_entrada_estoque (entrada_numero, lote_id, quantidade) VALUES (?, ?, ?)',
+      [numero, saldo.insertId, lote.quantidade]);
+    ids.push(Number(saldo.insertId));
+  }
+  return { numero, lotes: ids };
+}
+
 export async function registrarEntrada(db: Pool, usuario: Usuario, entrada: EntradaEstoque, agora: Date): Promise<Recepcao> {
   const { entradaId, apresentacaoId } = entrada;
   const lotes = entrada.lotes.map((lote) => ({ ...lote, quantidade: String(Number(lote.quantidade)) }))
@@ -34,29 +59,13 @@ export async function registrarEntrada(db: Pool, usuario: Usuario, entrada: Entr
   try {
     await conexao.beginTransaction();
     const [produto] = await conexao.query<Apresentacao[]>(
-      'SELECT id, apresentacao, unidade FROM apresentacoes WHERE id = ?', [apresentacaoId],
+      'SELECT id, apresentacao, unidade FROM apresentacoes WHERE id = ? FOR UPDATE', [apresentacaoId],
     );
     if (!produto || (produto.unidade !== 'kg' && lotes.some((lote) => lote.quantidade.includes('.')))) {
       await conexao.rollback();
       return { success: false, error: produto ? 'quantidade' : 'cadastro' };
     }
-    const insercao = await conexao.query<{ insertId: bigint }>(
-      `INSERT INTO entradas_estoque (entrada_id, usuario_id, responsavel, apresentacao_id, apresentacao, unidade,
-        recebido_em, conteudo_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [entradaId, usuario.id, usuario.nome, produto.id, produto.apresentacao, produto.unidade, agora.toISOString(), conteudo],
-    );
-    const numero = Number(insercao.insertId);
-    for (const lote of lotes) {
-      const saldo = await conexao.query<{ insertId: bigint }>(
-        `INSERT INTO lotes_estoque (apresentacao_id, validade, codigo, saldo) VALUES (?, ?, ?, ?)
-          ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), saldo = saldo + VALUES(saldo)`,
-        [apresentacaoId, lote.validade, lote.codigo, lote.quantidade],
-      );
-      await conexao.query(
-        'INSERT INTO itens_entrada_estoque (entrada_numero, lote_id, quantidade) VALUES (?, ?, ?)',
-        [numero, saldo.insertId, lote.quantidade],
-      );
-    }
+    const { numero } = await gravarEntrada(conexao, produto, usuario, entradaId, lotes, agora, conteudo);
     await conexao.commit();
     return { success: true, criado: true, data: { entradaId, numero } };
   } catch (error) {

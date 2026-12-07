@@ -19,6 +19,11 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   assert.equal(banco?.nome, 'amendoas_test', 'A conexão deve selecionar o banco de testes.');
   const password = randomBytes(24).toString('base64url');
   await initDb(db);
+  // DSV mantém a collation da tabela de sessões do piloto, anterior à tabela de perfis.
+  await db.query(`ALTER TABLE sessoes MODIFY canal ENUM('app', 'web')
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL`);
+  await db.query(`ALTER TABLE perfis MODIFY canal ENUM('app', 'web')
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci NOT NULL`);
   await seedPilot(db, password, { resetPilotPasswords: true });
 
   async function start() {
@@ -52,6 +57,10 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   const cookie = await login('web', 'admin.piloto');
   const estoque = await login('web', 'estoque.piloto');
   const atendente = await login('web', 'balcao.piloto');
+  async function perfisDaConta(id) {
+    const rows = await db.query('SELECT perfil_codigo FROM usuarios_perfis WHERE usuario_id = ? AND ativo', [id]);
+    return rows.map(({ perfil_codigo }) => perfil_codigo);
+  }
   const venda = {
     vendaId: randomUUID(),
     clienteId: 1,
@@ -74,6 +83,7 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   assert.equal(criado.status, 201);
   const segundoVendedor = await criado.json();
   assert.equal(Object.hasOwn(segundoVendedor, 'senha'), false);
+  assert.deepEqual(await perfisDaConta(segundoVendedor.id), ['vendedor']);
   const outroToken = await login('app', segundoVendedor.login);
   assert.equal((await request('/pedidos/campo', { cookie, body: venda })).status, 403);
 
@@ -99,12 +109,21 @@ test('fila recupera a confirmação de um envio repetido e separa duas vendas ig
   assert.equal((await request('/pedidos/campo/' + confirmacaoDoSegundo.numero, { token: outroToken })).status, 200);
   assert.equal((await request('/pedidos/campo/' + confirmacaoDoSegundo.numero, { token })).status, 404);
 
+  const novoLogin = await request('/sessao/app', { body: { login: segundoVendedor.login, senha: password } });
+  assert.equal(novoLogin.status, 200);
+  assert.deepEqual((await novoLogin.json()).usuario, {
+    id: segundoVendedor.id, nome: segundoVendedor.nome, login: segundoVendedor.login, perfil: 'vendedor',
+  });
+
   const rotaUsuario = '/usuarios/' + segundoVendedor.id;
   const alteracao = { nome: segundoVendedor.nome, login: segundoVendedor.login, perfil: 'estoque' };
   assert.equal((await request(rotaUsuario, { cookie: estoque, method: 'PATCH', body: alteracao })).status, 403);
   const atualizado = await request(rotaUsuario, { cookie, method: 'PATCH', body: alteracao });
   assert.equal(atualizado.status, 200);
-  assert.equal((await atualizado.json()).perfil, 'estoque');
+  assert.deepEqual((await atualizado.json()).perfis, ['estoque']);
+  await initDb(db);
+  await initDb(db);
+  assert.deepEqual(await perfisDaConta(segundoVendedor.id), ['estoque']);
   assert.equal((await request('/pedidos/campo/' + gravado.numero, { token: outroToken })).status, 401);
   const novoAcesso = await login('web', segundoVendedor.login);
   assert.equal((await request('/usuarios', { cookie: novoAcesso })).status, 403);

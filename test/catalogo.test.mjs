@@ -92,7 +92,7 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
 
   const body = {
     cadastroId: randomUUID(), nome,
-    apresentacao: { nome: `${nome} a granel`, unidade: 'kg', precoPadraoCentavos: 2988 },
+    apresentacao: { nome: `${nome} a granel`, unidade: 'kg', precoPadraoCentavos: 2988, estoqueMinimo: '0.375' },
   };
   assert.equal((await request('/produtos', { body })).status, 401);
   assert.equal((await request('/produtos', { credencial: estoque })).status, 403);
@@ -154,7 +154,7 @@ test('cadastro, edição e foto do produto preservam os vínculos e contratos do
     ...original.apresentacoes[0], nome: apresentacaoRenomeada, precoPadraoCentavos: 2150,
   });
   const [, { id: novaApresentacaoId, ...novaRegistrada }] = editado.apresentacoes;
-  assert.deepEqual(novaRegistrada, novaApresentacao);
+  assert.deepEqual(novaRegistrada, { ...novaApresentacao, estoqueMinimo: '0' });
   assert.equal((await editar({ ...edicao, nome: 'Nome desatualizado' })).status, 409);
   assert.deepEqual((await listar()).find((produto) => produto.id === original.id), editado);
   for (const [rota, credencial] of [

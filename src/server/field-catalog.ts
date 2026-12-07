@@ -31,6 +31,7 @@ export async function listarApresentacoesDeCampo(db: Pool | PoolConnection, clie
     `SELECT a.id, a.apresentacao, a.unidade, a.preco_padrao_centavos AS precoPadraoCentavos,
        p.preco_centavos AS precoNegociadoCentavos
      FROM apresentacoes a LEFT JOIN precos_clientes p ON p.apresentacao_id = a.id AND p.cliente_id = ?
+      WHERE NOT a.uso_interno
      ORDER BY a.apresentacao, a.id`, [clienteId],
   );
 }

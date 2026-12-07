@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { safeParse } from 'valibot';
-import { editarProdutoSchema } from '../../../contracts/catalogo.js';
+import { editarProdutoSchema, minimoCompativel } from '../../../contracts/catalogo.js';
 import type { Produto } from '../../../contracts/catalogo.js';
 import { api, json } from '../../shared/api/index.js';
-import { CamposApresentacao, lerApresentacao, lerPreco, rotulosUnidade, valorEmReais } from './campos-apresentacao.js';
+import { CampoMinimo, CampoTipoMaterial, CamposApresentacao, lerApresentacao, lerMinimo, lerPreco, rotulosUnidade, valorEmReais } from './campos-apresentacao.js';
 import { EditarFoto } from './foto.js';
 
 export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: {
@@ -28,21 +28,33 @@ export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: 
     const apresentacoes = produto.apresentacoes.flatMap((item) => {
       const nome = campos.get(`nome-apresentacao-${item.id}`);
       const preco = campos.get(`preco-${item.id}`);
+      const estoqueMinimo = lerMinimo(campos.get(`minimo-${item.id}`));
       const mudouNome = nome !== item.nome.replace(/[\r\n]/g, '');
       const mudouPreco = preco !== valorEmReais.format(item.precoPadraoCentavos / 100);
-      if (!mudouNome && !mudouPreco) return [];
+      const mudouMinimo = estoqueMinimo !== item.estoqueMinimo;
+      const tipoMaterial = campos.get(`material-${item.id}`);
+      const mudouTipo = Boolean(tipoMaterial) && tipoMaterial !== item.tipoMaterial;
+      const usoInterno = item.unidade === 'unidade' || campos.has(`interno-${item.id}`);
+      const mudouUso = usoInterno !== Boolean(item.usoInterno);
+      if (!mudouNome && !mudouPreco && !mudouMinimo && !mudouTipo && !mudouUso) return [];
       return [{
         id: item.id,
         ...(mudouNome && { nome }),
         ...(mudouPreco && { precoPadraoCentavos: lerPreco(preco) }),
+        ...(mudouMinimo && { estoqueMinimo }),
+        ...(mudouTipo && { tipoMaterial }),
+        ...(mudouUso && { usoInterno }),
       }];
     });
+    if (produto.apresentacoes.some((item) => !minimoCompativel(lerMinimo(campos.get(`minimo-${item.id}`)), item.unidade))) {
+      return setErro('Informe o estoque mínimo em quantidades inteiras para pacotes e caixas.');
+    }
     const dados = safeParse(editarProdutoSchema, {
       versao: produto.versao, nome: campos.get('nomeProduto'), apresentacoes,
       ...(novaApresentacao && { novaApresentacao: lerApresentacao(campos) }),
     });
     if (!dados.success) {
-      setErro('Confira o nome do produto e os dados das apresentações. Informe os preços em reais, com até duas casas decimais.');
+      setErro('Confira o nome e os dados das apresentações. O preço aceita duas casas decimais e o mínimo em kg, três.');
       return;
     }
     setSalvando(true);
@@ -79,6 +91,12 @@ export function EditarProduto({ produto, aoSalvar, aoFechar, aoAtualizarFoto }: 
                 required defaultValue={preco} />
             </label>
           </div>
+          <CampoMinimo name={`minimo-${item.id}`} minimo={item.estoqueMinimo} fracionado={item.unidade === 'kg'} />
+          <CampoTipoMaterial name={`material-${item.id}`} tipo={item.tipoMaterial} />
+          <label className="produto-uso-interno">
+            <input name={`interno-${item.id}`} type="checkbox" defaultChecked={item.usoInterno} disabled={item.unidade === 'unidade'} />
+            Somente uso interno (fora do catálogo de vendas)
+          </label>
         </fieldset>;
       })}
       {novaApresentacao && <CamposApresentacao legenda="Nova apresentação" desabilitado={salvando || desatualizado} />}

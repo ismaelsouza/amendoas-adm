@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { parse } from 'valibot';
+import { permite } from '../../../contracts/acesso.js';
+import type { AcessoPerfil } from '../../../contracts/acesso.js';
 import { filaSchema } from '../../../contracts/pilot.js';
 import type { PedidoFila } from '../../../contracts/pilot.js';
 import { api, json } from '../../shared/api/index.js';
@@ -10,14 +12,22 @@ import { CorrecoesDoPedido } from './correcoes.js';
 import { EntregasPedido } from './entregas.js';
 import { PedidoBalcao, recuperarPedidoBalcao } from './pedido-balcao.js';
 import { SaidaPedido } from './saida.js';
+import { RotasDoPedido } from './rotas.js';
 import { dinheiro } from './valor.js';
 
 const data = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 
-export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, cadastros }: {
-  usuarioId: number; podeRegistrar: boolean; podeExpedir: boolean; podeAutorizar: boolean;
+export function Pedidos({ usuarioId, perfis, cadastros }: {
+  usuarioId: number; perfis: readonly AcessoPerfil[];
   cadastros: { total: number | null; atualizar(): void; abrir(): void } | null;
 }) {
+  const podeRegistrar = permite(perfis, 'web', 'registrarBalcao') && permite(perfis, 'web', 'consultarCadastrosBalcao');
+  const podeConsultar = permite(perfis, 'web', 'consultarPedidos');
+  const podeExpedir = permite(perfis, 'web', 'consultarSaida');
+  const podeAtribuirRotas = permite(perfis, 'web', 'atribuirRotas');
+  const podeConfirmar = permite(perfis, 'web', 'confirmarCampo');
+  const podeVerCorrecoes = permite(perfis, 'web', 'consultarCorrecoes');
+  const podeVerEntregas = permite(perfis, 'web', 'consultarEntregas');
   const [pedidos, setPedidos] = useState<PedidoFila[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -26,7 +36,7 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
   const [novo, setNovo] = useState(() => podeRegistrar && recuperarPedidoBalcao(usuarioId) !== null);
   const [selecionado, setSelecionado] = useState<number | null>(null);
   const [versaoFaltas, setVersaoFaltas] = useState(0);
-  const [painel, setPainel] = useState<{ pedido: number; tipo: 'saida' | 'entregas' | 'correcoes' } | null>(null);
+  const [painel, setPainel] = useState<{ pedido: number; tipo: 'saida' | 'entregas' | 'correcoes' | 'rotas' } | null>(null);
   const [confirmando, setConfirmando] = useState<number | null>(null);
   const [erroConfirmacao, setErroConfirmacao] = useState('');
 
@@ -47,10 +57,11 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
   }, []);
 
   useEffect(() => {
+    if (!podeConsultar) return;
     const controller = new AbortController();
     void carregar(null, controller.signal);
     return () => controller.abort();
-  }, [carregar]);
+  }, [carregar, podeConsultar]);
 
   function alternarDetalhe(numero: number) {
     setErroConfirmacao('');
@@ -76,13 +87,21 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
       setErroConfirmacao(resultado.mensagem);
       return;
     }
-    setPedidos((atuais) => atuais.map((pedido) => pedido.numero === numero
-      ? { ...pedido, aguardaConfirmacao: false } : pedido));
+    await carregar();
     document.getElementById(`resumo-pedido-${numero}`)?.focus();
   }
 
   const emDetalhe = pedidos.some((pedido) => pedido.numero === selecionado);
   const deCampo = pedidos.filter(({ origem }) => origem === 'campo').length;
+  if (!podeConsultar) return <>
+    <CabecalhoPagina titulo="Pedidos" descricao="A consulta à fila exige uma permissão própria." acoes={podeRegistrar && !novo &&
+      <button type="button" onClick={() => { setNovo(true); setConfirmado(null); }}>Novo pedido de balcão</button>} />
+    {confirmado !== null && <p className="status confirmed" role="status">Pedido nº {confirmado} registrado.</p>}
+    {podeRegistrar && novo && <PedidoBalcao usuarioId={usuarioId} onCancel={() => setNovo(false)} onSaved={(numero) => {
+      setNovo(false);
+      setConfirmado(numero);
+    }} />}
+  </>;
   return <div>
     <div hidden={emDetalhe}>
       <CabecalhoPagina titulo="Fila de pedidos" descricao="Acompanhe as vendas de campo e de balcão." acoes={<>
@@ -104,7 +123,7 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
     </div>
     <div hidden={emDetalhe}>
       {confirmado !== null && <p className="status confirmed" role="status">Pedido nº {confirmado} registrado.</p>}
-      {novo && <PedidoBalcao usuarioId={usuarioId} onCancel={() => setNovo(false)} onSaved={(numero) => {
+        {podeRegistrar && novo && <PedidoBalcao usuarioId={usuarioId} onCancel={() => setNovo(false)} onSaved={(numero) => {
         setNovo(false);
         setConfirmado(numero);
         void carregar();
@@ -127,6 +146,8 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
           {pedidos.map((pedido) => {
             const aberto = selecionado === pedido.numero;
             const saidaAberta = painel?.pedido === pedido.numero && painel.tipo === 'saida';
+            const rotasAbertas = painel?.pedido === pedido.numero && painel.tipo === 'rotas';
+            const podeAbrirRotas = podeAtribuirRotas && !pedido.retiradaImediata && !pedido.aguardaConfirmacao;
             const entregasAbertas = painel?.pedido === pedido.numero && painel.tipo === 'entregas';
             const correcoesAbertas = painel?.pedido === pedido.numero && painel.tipo === 'correcoes';
             return <details key={pedido.numero} className="pedido" open={aberto} hidden={emDetalhe && !aberto}>
@@ -141,7 +162,7 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
                   {pedido.origem === 'campo' && <span className={`etiqueta ${pedido.aguardaConfirmacao ? 'etiqueta-pendente' : 'etiqueta-ok'}`}>
                     {pedido.aguardaConfirmacao ? 'Aguardando confirmação' : 'Confirmado'}
                   </span>}
-                  {podeAutorizar && pedido.correcaoPendente && <small className="etiqueta etiqueta-pendente">Correção pendente</small>}
+                  {podeVerCorrecoes && pedido.correcaoPendente && <small className="etiqueta etiqueta-pendente">Correção pendente</small>}
                 </span>
                 <span className="pedido-responsavel"><small>Responsável</small>{pedido.responsavel}</span>
                 <span className="pedido-fechamento"><small>Fechamento</small>
@@ -167,9 +188,14 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
                 {pedido.aguardaConfirmacao && <p className="status" role="status">
                   O pedido precisa ser confirmado no administrativo antes da saída física.
                 </p>}
+                {pedido.confirmacao && <p className="status">
+                  Confirmado por {pedido.confirmacao.autor} em <time dateTime={pedido.confirmacao.quando}>
+                    {data.format(new Date(pedido.confirmacao.quando))}
+                  </time>. {pedido.confirmacao.motivo}
+                </p>}
                 {erroConfirmacao && <p className="erro" role="alert">{erroConfirmacao}</p>}
                 <div className="actions pedido-acoes" role="group" aria-label="Operações do pedido">
-                  {pedido.aguardaConfirmacao && podeAutorizar && <button type="button" disabled={confirmando !== null}
+                  {pedido.aguardaConfirmacao && podeConfirmar && <button type="button" disabled={confirmando !== null}
                     onClick={() => void confirmarPedido(pedido.numero)}>
                     {confirmando === pedido.numero ? 'Confirmando…' : 'Confirmar pedido'}
                   </button>}
@@ -177,20 +203,26 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
                     onClick={() => setPainel(saidaAberta ? null : { pedido: pedido.numero, tipo: 'saida' })}>
                     {saidaAberta ? 'Fechar saída' : 'Saída física'}
                   </button>}
-                  <button type="button" className="secondary" aria-expanded={entregasAbertas}
+                  {podeAbrirRotas && <button type="button" className="secondary" aria-expanded={rotasAbertas}
+                    onClick={() => setPainel(rotasAbertas ? null : { pedido: pedido.numero, tipo: 'rotas' })}>
+                    {rotasAbertas ? 'Fechar rotas' : 'Rotas da frota própria'}
+                  </button>}
+                  {podeVerEntregas && <button type="button" className="secondary" aria-expanded={entregasAbertas}
                     onClick={() => setPainel(entregasAbertas ? null : { pedido: pedido.numero, tipo: 'entregas' })}>
                     {entregasAbertas ? 'Fechar entregas' : 'Entregas'}
-                  </button>
-                  {podeAutorizar && pedido.origem === 'campo' && <button type="button" className="secondary" aria-expanded={correcoesAbertas}
+                  </button>}
+                  {podeVerCorrecoes && pedido.origem === 'campo' && <button type="button" className="secondary" aria-expanded={correcoesAbertas}
                     onClick={() => setPainel(correcoesAbertas ? null : { pedido: pedido.numero, tipo: 'correcoes' })}>
                     {correcoesAbertas ? 'Fechar correções' : 'Correções'}
                   </button>}
                 </div>
                 {podeExpedir && !pedido.aguardaConfirmacao && saidaAberta && <SaidaPedido pedidoNumero={pedido.numero}
-                  usuarioId={usuarioId} retiradaImediata={pedido.retiradaImediata} />}
-                {entregasAbertas && <EntregasPedido pedidoNumero={pedido.numero} usuarioId={usuarioId}
-                  podeConfirmarQualquerRemessa={podeExpedir} podeCancelar={podeAutorizar} />}
-                {correcoesAbertas && podeAutorizar && <CorrecoesDoPedido pedido={pedido.numero} aoAprovar={() => void carregar()} />}
+                  usuarioId={usuarioId} retiradaImediata={pedido.retiradaImediata} podeRegistrar={permite(perfis, 'web', 'registrarSaida')} />}
+                {podeAbrirRotas && rotasAbertas && <RotasDoPedido pedidoNumero={pedido.numero} />}
+                {entregasAbertas && podeVerEntregas && <EntregasPedido pedidoNumero={pedido.numero}
+                  usuarioId={usuarioId} perfis={perfis} />}
+                {correcoesAbertas && podeVerCorrecoes && <CorrecoesDoPedido pedido={pedido.numero}
+                  podeAprovar={permite(perfis, 'web', 'aprovarCorrecao')} aoAprovar={() => void carregar()} />}
               </div>}
             </details>;
           })}
@@ -198,7 +230,7 @@ export function Pedidos({ usuarioId, podeRegistrar, podeExpedir, podeAutorizar, 
         {cursor !== null && !emDetalhe && <button className="secondary next" type="button" disabled={carregando}
           onClick={() => void carregar(cursor)}>Carregar pedidos anteriores</button>}
       </div>
-      {podeExpedir && !emDetalhe && <aside className="fila-faltas"><AvisoDeFaltas key={versaoFaltas} compacto /></aside>}
+      {permite(perfis, 'web', 'consultarEstoque') && !emDetalhe && <aside className="fila-faltas"><AvisoDeFaltas key={versaoFaltas} compacto /></aside>}
     </div>
   </div>;
 }

@@ -22,7 +22,23 @@ Abra `http://localhost:3000`. Entre com `admin.piloto` e a senha que você defin
 
 O Dockerfile empacota a interface e a API. Após criar o banco, execute `docker build -t amendoas-adm .`. Use a mesma rede privada do MariaDB ao executar a imagem e passe a configuração por variáveis de ambiente. Execute `node dist/server/db/init.js` na imagem antes de iniciar o serviço. A carga fictícia pode ser executada com `node dist/server/db/pilot.js` no banco do piloto. A configuração da VPS e a publicação pela branch `release` seguem o fluxo aprovado. [ADM #11](https://github.com/prpaulocesarneves-crypto/amendoas--adm/issues/11)
 
+Para uma promoção a HML, registre os tickets aprovados, a revisão do ADM e a revisão da PWA que ficará ativa, mesmo se ela não mudar. Prepare e valide a edição correspondente da Central de Ajuda antes da promoção. Depois de conferir os deploys dos sistemas, publique o artefato aprovado conforme o [procedimento do portal](https://github.com/ismaelsouza/vendedor-app-adm/blob/docs/central-ajuda/deploy/ajuda/README.md). Em promoções parciais, inclua no manual só o recorte aprovado.
+
 Ao atualizar uma base que já recebe pedidos, execute `db:init` antes de iniciar a nova imagem. Use uma conta de manutenção autorizada a criar tabelas. O esquema acrescenta as tabelas de estoque, entregas, devoluções, correções, CNPJ e preços negociados sem regravar pedidos, usuários ou cadastros. A conta da aplicação em execução não precisa da permissão `CREATE`.
+
+A atualização da [ADM #58](https://github.com/ismaelsouza/amendoas-adm/issues/58) retira a coluna `usuarios.perfil` e os gatilhos do piloto após preservar as atribuições. Faça backup antes de aplicar. A conta de manutenção precisa de `ALTER` e `TRIGGER` em `usuarios` e dos privilégios de escrita da migração em `perfis` e `usuarios_perfis`. A reaplicação de `db:init` preserva as remoções feitas em Usuários. Após a atualização, use uma imagem compatível com perfis acumuláveis: a imagem da ADM #57 ainda lê as atribuições para login e operação, mas não consegue administrar as contas com o esquema novo.
+
+As ADMs [#59](https://github.com/ismaelsouza/amendoas-adm/issues/59), [#60](https://github.com/ismaelsouza/amendoas-adm/issues/60) e [#61](https://github.com/ismaelsouza/amendoas-adm/issues/61) acrescentam campos de estado e tabelas de histórico. As contas e atribuições existentes começam ativas e mantêm seus acessos. Depois de alterar perfis ou desativar acessos, uma imagem anterior à #60 não pode operar sobre a base atual: ela ignora o estado de desativação. Use uma revisão compatível com a base ou interrompa o serviço antes de recuperar uma combinação de imagem e backup anteriores.
+
+As ADMs [#63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e [#64](https://github.com/ismaelsouza/amendoas-adm/issues/64) acrescentam saldos da Produção, solicitações, entregas e fracionamentos. A migração usa `ALTER` e `INDEX` no estoque e `CREATE` e `REFERENCES` para as tabelas novas. Ela conserva os identificadores e saldos dos lotes existentes. Depois de registrar materiais de uso interno ou iniciar a operação de Produção, use uma imagem compatível em caso de contingência. Uma versão anterior pode expor materiais no catálogo de venda e não apresenta os saldos da Produção.
+
+### Rotas da frota própria · ADM #65
+
+No ADM, conceda à Logística **Consultar pedidos** e **Atribuir rotas da frota própria** em **Perfis e permissões**. Administrador já tem essas ações. Em **Pedidos → Rotas da frota própria**, selecione uma conta ativa com perfil Entregador e indique o destino. Estoque continua confirmando a saída física. Uma saída de frota própria vincula a rota planejada à remessa na mesma transação da baixa. A Logística pode trocar o entregador antes da saída e planejar outra rota para o saldo restante.
+
+No canal app, `POST /api/v1/sessao/app` aceita contas de Entregador. O token dá acesso à lista `GET /api/v1/entregador/rotas` e ao detalhe `GET /api/v1/entregador/rotas/:numero` somente para atribuições da própria conta. O detalhe planejado informa `pendente` e `disponivel`; após o despacho, informa `remessaNumero`, `despachada` por apresentação e o recebimento confirmado, quando houver. A migração cria `rotas_frota` com `CREATE` e `REFERENCES`; as remessas antigas continuam com seus dados originais.
+
+A [ADM #66](https://github.com/ismaelsouza/amendoas-adm/issues/66) acrescenta `POST /api/v1/entregador/rotas/:numero/recebimento`. Envie `recebimentoId` com UUID e `itens` com `apresentacaoId`, `recebida`, `recusada` e, na recusa, `motivo` e `repor` opcional. O detalhe da rota recupera o resultado se a resposta se perder. O ADM e o app registram no mesmo histórico por remessa; o recebimento não movimenta estoque. O proxy público do app deve encaminhar somente a lista, o detalhe e o recebimento do Entregador sob `/api-amendoas-adm`. O host do ADM não encaminha o prefixo `/api/v1/entregador`.
 
 ### Login web com reCAPTCHA v3 · ADM #23
 
@@ -149,7 +165,7 @@ Só a quantidade apta e dentro da validade é acrescida ao mesmo lote. O histór
 | Consultar entregas | Administrador, gerente, estoque e balcão |
 | Confirmar recebimento | Administrador, gerente e estoque; balcão somente em retiradas |
 | Autorizar cancelamento de saldo pendente | Administrador e gerente |
-| Autorizar correção antes da primeira saída | Administrador e gerente |
+| Confirmar pedido de campo e autorizar correção antes da primeira saída | Administrador e gerente |
 | Registrar e consultar devoluções | Administrador, gerente e estoque |
 | Gerenciar contas | Administrador |
 | Consultar e cadastrar produtos | Administrador |
@@ -157,4 +173,10 @@ Só a quantidade apta e dentro da validade é acrescida ao mesmo lote. O histór
 | Cadastrar supermercado pelo app | Vendedor |
 | Enviar e consultar as próprias vendas | Vendedor |
 
-O perfil específico de entregador e os lembretes ainda não estão disponíveis. O faturamento fica para outra miniversão.
+Em **Administrativo → Perfis e permissões**, o Administrador cria e edita perfis por canal, escolhe ações e compara as mudanças no histórico. Só o Administrador gerencia acessos. As ações reservadas a Administrador e Gerente ficam protegidas. Financeiro, Produção e Entregador ganham ações quando as rotinas correspondentes forem publicadas.
+
+Em **Administrativo → Usuários**, a mesma conta recebe perfis do ADM e do App, com sessões separadas. Retirar um acesso mantém os demais. Desativar uma conta encerra suas sessões nos dois canais; a reativação permite escolher os vínculos anteriores. Ao desativar ou reativar um perfil, revise as contas vinculadas antes de confirmar. O histórico registra as alterações e os registros operacionais continuam ligados à conta de origem.
+
+Na API web, a sessão e os usuários retornam `perfis` e `acessos`. Envie o conjunto completo em `POST /usuarios` e `PATCH /usuarios/:id`. Um PATCH com `perfis: []` retira todo o acesso, exceto na própria conta do Administrador. O histórico fica em `/usuarios/:id/historico-de-atribuicoes` e `/perfis/:codigo/historico`. Use `antesDe` para continuar a partir de `proximoAntesDe`. O login do app mantém o contrato do Vendedor.
+
+O Gerente que também vende depende de outra pessoa autorizada para a confirmação e a aprovação de correções de sua autoria. O Administrador pode usar a exceção somente se for a única conta administrativa ativa. Com mais de uma ativa, outro Administrador confirma ou aprova. A exceção registra a pessoa, a data e o motivo no histórico do pedido.

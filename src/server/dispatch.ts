@@ -6,6 +6,7 @@ import { lerItensParaDespacho, pendenteDeDespacho } from './dispatch-balance.js'
 import type { ItemPedido } from './dispatch-balance.js';
 import { isDuplicate } from './orders.js';
 import { formatar, milesimos } from './quantities.js';
+import { consultarRotaPlanejada, vincularRotaARemessa } from './rotas.js';
 import { dataLocal } from './stock.js';
 
 type ItemExpedicao = Expedicao['itens'][number];
@@ -13,9 +14,11 @@ type Remessa = Expedicao['saidas'][number];
 type Lote = {
   loteId: number; apresentacaoId: number; codigo: string; validade: string; saldo: string;
 };
+type Origem = { origemId: number | null; validadeOrigem: string | null };
 type ConfirmacaoSaida = { saidaId: string; numero: number };
 type RegistroSaida = { success: true; criado: boolean; data: ConfirmacaoSaida }
-  | { success: false; error: 'pedido' | 'naoConfirmado' | 'lote' | 'modalidade' | 'quantidade' | 'pendente' | 'saldo' | 'conflito' | 'concorrencia' };
+  | { success: false; error: 'pedido' | 'naoConfirmado' | 'lote' | 'modalidade' | 'quantidade' | 'pendente' | 'saldo' | 'conflito'
+    | 'concorrencia' | 'rotaMudou' | 'rotaModalidade' };
 
 async function lerRemessas(conexao: PoolConnection, pedidoNumero: number): Promise<Remessa[]> {
   const remessas = await conexao.query<Omit<Remessa, 'lotes'>[]>(
@@ -23,36 +26,40 @@ async function lerRemessas(conexao: PoolConnection, pedidoNumero: number): Promi
      FROM saidas_estoque WHERE pedido_numero = ? ORDER BY numero DESC`, [pedidoNumero],
   );
   if (remessas.length === 0) return [];
-  const lotes = await conexao.query<(Remessa['lotes'][number] & { saidaNumero: number })[]>(
+  const lotes = await conexao.query<(Remessa['lotes'][number] & Origem & { saidaNumero: number })[]>(
     `SELECT s.numero AS saidaNumero, l.id AS loteId, l.codigo, DATE_FORMAT(l.validade, '%Y-%m-%d') AS validade,
+       o.id AS origemId, DATE_FORMAT(o.validade, '%Y-%m-%d') AS validadeOrigem,
        i.apresentacao_id AS apresentacaoId, i.apresentacao, i.unidade, item.quantidade
      FROM saidas_estoque s
      JOIN itens_saida_estoque item ON item.saida_numero = s.numero
      JOIN lotes_estoque l ON l.id = item.lote_id
+     LEFT JOIN lotes_estoque o ON o.id = l.lote_origem_id
      JOIN itens_pedido i ON i.pedido_numero = s.pedido_numero AND i.apresentacao_id = l.apresentacao_id
-     WHERE s.pedido_numero = ? ORDER BY i.apresentacao_id, l.validade, l.codigo`, [pedidoNumero],
+     WHERE s.pedido_numero = ? ORDER BY i.apresentacao_id, l.validade, l.codigo, l.id`, [pedidoNumero],
   );
   const agrupados = Map.groupBy(lotes, (lote) => lote.saidaNumero);
   return remessas.map((remessa) => ({
     ...remessa,
-    lotes: (agrupados.get(remessa.numero) ?? []).map(({ saidaNumero: _, ...lote }) => ({
+    lotes: (agrupados.get(remessa.numero) ?? []).map(({ saidaNumero: _, origemId, validadeOrigem, ...lote }) => ({
       ...lote, quantidade: formatar(milesimos(lote.quantidade), lote.unidade),
+      ...(origemId && validadeOrigem && { origem: { loteId: origemId, validade: validadeOrigem } }),
     })),
   }));
 }
 
-function montarItem(item: ItemPedido, lotes: Lote[]): ItemExpedicao {
+function montarItem(item: ItemPedido, lotes: (Lote & Origem)[]): ItemExpedicao {
   const { apresentacaoId, apresentacao, unidade, pedida, despachada } = item;
   const pendente = pendenteDeDespacho(item);
   let porAlocar = pendente;
   let disponivel = 0n;
-  const sugestoes = lotes.map(({ loteId, codigo, validade, saldo }) => {
+  const sugestoes = lotes.map(({ loteId, codigo, validade, saldo, origemId, validadeOrigem }) => {
     const qtd = milesimos(saldo);
     const sugerida = porAlocar < qtd ? porAlocar : qtd;
     porAlocar -= sugerida;
     disponivel += qtd;
     return {
       loteId, codigo, validade, disponivel: formatar(qtd, unidade), sugerida: formatar(sugerida, unidade),
+      ...(origemId && validadeOrigem && { origem: { loteId: origemId, validade: validadeOrigem } }),
     };
   });
   return {
@@ -73,19 +80,23 @@ export async function consultarExpedicao(db: Pool, pedidoNumero: number, agora: 
       return null;
     }
     const itens = await lerItensParaDespacho(conexao, pedidoNumero);
-    const lotes = await conexao.query<Lote[]>(
+    const lotes = await conexao.query<(Lote & Origem)[]>(
       `SELECT l.id AS loteId, l.apresentacao_id AS apresentacaoId, l.codigo,
-         DATE_FORMAT(l.validade, '%Y-%m-%d') AS validade, l.saldo
+         DATE_FORMAT(l.validade, '%Y-%m-%d') AS validade, l.saldo,
+         o.id AS origemId, DATE_FORMAT(o.validade, '%Y-%m-%d') AS validadeOrigem
        FROM lotes_estoque l JOIN itens_pedido i ON i.apresentacao_id = l.apresentacao_id
+       LEFT JOIN lotes_estoque o ON o.id = l.lote_origem_id
        WHERE i.pedido_numero = ? AND l.validade >= ? AND l.saldo > 0
-       ORDER BY l.apresentacao_id, l.validade, l.codigo`, [pedidoNumero, dataLocal(agora)],
+       ORDER BY l.apresentacao_id, l.validade, l.codigo, l.id`, [pedidoNumero, dataLocal(agora)],
     );
     const saidas = await lerRemessas(conexao, pedidoNumero);
+    const rotaPlanejada = await consultarRotaPlanejada(conexao, pedidoNumero);
     await conexao.commit();
     const porApresentacao = Map.groupBy(lotes, (lote) => lote.apresentacaoId);
     return {
       pedidoNumero, retiradaImediata: Boolean(pedido.retiradaImediata), saidas,
       itens: itens.map((item) => montarItem(item, porApresentacao.get(item.apresentacaoId) ?? [])),
+      ...(rotaPlanejada && { rotaPlanejada }),
     };
   } catch (error) {
     await conexao.rollback();
@@ -110,10 +121,10 @@ async function recuperarConfirmacao(
 export async function registrarSaida(
   db: Pool, usuario: Usuario, pedidoNumero: number, saida: SaidaEstoque, agora: () => Date,
 ): Promise<RegistroSaida> {
-  const { saidaId, modalidade } = saida;
+  const { saidaId, modalidade, rotaNumero, rotaVersao } = saida;
   const linhas = saida.lotes.map(({ loteId, quantidade }) => ({ loteId, quantidade: formatar(milesimos(quantidade), 'kg') }))
     .sort((a, b) => a.loteId - b.loteId);
-  const conteudo = createHash('sha256').update(JSON.stringify({ pedidoNumero, modalidade, linhas })).digest('hex');
+  const conteudo = createHash('sha256').update(JSON.stringify({ pedidoNumero, modalidade, linhas, rotaNumero, rotaVersao })).digest('hex');
   const conexao = await db.getConnection();
   try {
     await conexao.beginTransaction();
@@ -147,6 +158,11 @@ export async function registrarSaida(
     if (recuperada) return recuperada;
     if (pedido.aguardaConfirmacao) return { success: false, error: 'naoConfirmado' };
     if (pedido.retiradaImediata && modalidade !== 'retirada') return { success: false, error: 'modalidade' };
+    if (rotaNumero !== undefined && modalidade !== 'frota_propria') return { success: false, error: 'rotaModalidade' };
+    const rota = modalidade === 'frota_propria' ? await consultarRotaPlanejada(conexao, pedidoNumero) : undefined;
+    if ((rotaNumero !== undefined && rotaNumero !== rota?.numero) || (rotaVersao !== undefined && rotaVersao !== rota?.versao)) {
+      return { success: false, error: 'rotaMudou' };
+    }
 
     const itens = new Map((await lerItensParaDespacho(conexao, pedidoNumero)).map((item) => [item.apresentacaoId, item]));
     const lotes = await conexao.query<Omit<Lote, 'codigo'>[]>(
@@ -186,6 +202,7 @@ export async function registrarSaida(
       await conexao.query('INSERT INTO itens_saida_estoque (saida_numero, lote_id, quantidade) VALUES (?, ?, ?)',
         [numero, loteId, quantidade]);
     }
+    if (rota) await vincularRotaARemessa(conexao, rota.numero, numero);
     return { success: true, criado: true, data: { saidaId, numero } };
   }
 }

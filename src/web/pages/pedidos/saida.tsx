@@ -12,6 +12,10 @@ const quantidadeBr = (valor: string) => valor.replace('.', ',');
 const dataCurta = (valor: string) => valor.split('-').reverse().join('/');
 const dataHora = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Belem' });
 
+function IdentificacaoLote({ codigo, origem }: Pick<Expedicao['itens'][number]['lotes'][number], 'codigo' | 'origem'>) {
+  return <>{codigo}{origem && <><br /><small>Validade de origem: {dataCurta(origem.validade)}</small></>}</>;
+}
+
 function recuperarEnvio(chave: string): SaidaEstoque | null {
   try {
     const salvo = sessionStorage.getItem(chave);
@@ -32,7 +36,7 @@ function HistoricoSaidas({ saidas }: Pick<Expedicao, 'saidas'>) {
         <table aria-label={`Lotes da saída ${saida.numero}`}>
           <thead><tr><th>Apresentação</th><th>Lote</th><th>Validade</th><th>Saiu</th></tr></thead>
           <tbody>{saida.lotes.map((lote) => <tr key={lote.loteId}>
-            <td>{lote.apresentacao}</td><td>{lote.codigo}</td><td>{dataCurta(lote.validade)}</td>
+            <td>{lote.apresentacao}</td><td><IdentificacaoLote {...lote} /></td><td>{dataCurta(lote.validade)}</td>
             <td>{quantidadeBr(lote.quantidade)} {lote.unidade}</td>
           </tr>)}</tbody>
         </table>
@@ -41,8 +45,8 @@ function HistoricoSaidas({ saidas }: Pick<Expedicao, 'saidas'>) {
   </section>;
 }
 
-export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata }: {
-  pedidoNumero: number; usuarioId: number; retiradaImediata: boolean;
+export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata, podeRegistrar }: {
+  pedidoNumero: number; usuarioId: number; retiradaImediata: boolean; podeRegistrar: boolean;
 }) {
   const chave = `amendoas-saida-${usuarioId}-${pedidoNumero}`;
   const rota = `/pedidos/${pedidoNumero}/saidas`;
@@ -92,7 +96,10 @@ export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata }: {
         const quantidade = quantidades[loteId]?.trim().replace(',', '.');
         return quantidade && !/^0+(?:\.0+)?$/.test(quantidade) ? [{ loteId, quantidade }] : [];
       }));
-      const dados = safeParse(saidaEstoqueSchema, { saidaId: crypto.randomUUID(), modalidade, lotes });
+      const rota = modalidade === 'frota_propria' ? expedicao?.rotaPlanejada : undefined;
+      const dados = safeParse(saidaEstoqueSchema, { saidaId: crypto.randomUUID(), modalidade, lotes,
+        ...(rota && { rotaNumero: rota.numero, rotaVersao: rota.versao }),
+      });
       if (!dados.success) {
         setErro('Informe a modalidade e uma quantidade válida em pelo menos um lote.');
         return;
@@ -148,7 +155,7 @@ export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata }: {
     {expedicao && !consultando && !envio && (itensPendentes.length === 0
       ? <p>Não há quantidade pendente de despacho.</p>
       : disponiveis.length === 0 && <p>Nenhum lote disponível para os itens pendentes.</p>)}
-    {(envio !== null || disponiveis.length > 0) && <form className="saida-form" onSubmit={confirmar}>
+    {podeRegistrar && (envio !== null || disponiveis.length > 0) && <form className="saida-form" onSubmit={confirmar}>
       {envio ? <p role="status">Recupere a confirmação antes de registrar outra saída.</p> : <>
         <p>Confira as etiquetas e ajuste as quantidades. Confirme somente quando a mercadoria tiver saído.</p>
         <fieldset disabled={consultando || aguardando}>
@@ -159,14 +166,18 @@ export function SaidaPedido({ pedidoNumero, usuarioId, retiradaImediata }: {
               {modalidadesSaida.map((opcao) => <option key={opcao} value={opcao}>{modalidades[opcao]}</option>)}
             </select>
           </label>
+          {modalidade === 'frota_propria' && expedicao?.rotaPlanejada && <p>
+            <strong>Rota planejada nº {expedicao.rotaPlanejada.numero}</strong> · {expedicao.rotaPlanejada.entregador} · {expedicao.rotaPlanejada.destino}
+          </p>}
           {disponiveis.map((item) => <div className="table-panel" key={item.apresentacaoId}>
             <h3>{item.apresentacao}</h3>
             <table aria-label={`Lotes disponíveis de ${item.apresentacao}`}>
               <thead><tr><th>Lote</th><th>Validade</th><th>Disponível</th><th>Sugerida</th><th>Quantidade ({item.unidade})</th></tr></thead>
               <tbody>{item.lotes.map((lote) => <tr key={lote.loteId}>
-                <td>{lote.codigo}</td><td>{dataCurta(lote.validade)}</td>
+                <td><IdentificacaoLote {...lote} /></td><td>{dataCurta(lote.validade)}</td>
                 <td>{quantidadeBr(lote.disponivel)}</td><td>{quantidadeBr(lote.sugerida)}</td>
-                <td><input aria-label={`Quantidade do lote ${lote.codigo} · ${dataCurta(lote.validade)} · ${item.apresentacao}`}
+                <td><input aria-label={`Quantidade do lote ${lote.codigo} · ${dataCurta(lote.validade)} · ${item.apresentacao}${
+                  lote.origem ? ` · origem: ${dataCurta(lote.origem.validade)}` : ''}`}
                   placeholder="0" inputMode={item.unidade === 'kg' ? 'decimal' : 'numeric'} maxLength={10}
                   value={quantidades[lote.loteId] ?? ''}
                   onChange={(event) => setQuantidades({ ...quantidades, [lote.loteId]: event.target.value })} /></td>

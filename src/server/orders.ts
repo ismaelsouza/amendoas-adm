@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Pool } from 'mariadb';
 import type { Cadastros, Pedido, PedidoFila, Usuario, Venda } from '../contracts/pilot.js';
+import { decidirAprovacao } from './autoria.js';
 import { condicaoCorrecaoPendente } from './corrections.js';
+import { bloquearGestaoDeAcessos, transacao } from './perfis.js';
 
 type Origem = Pedido['origem'];
 type PedidoRegistrado = { vendaId: string; numero: number };
@@ -36,7 +38,8 @@ export async function registrarPedido(
     const numero = Number(insercao.insertId);
     for (const item of itens) {
       const [apresentacao] = await conexao.query<Cadastros['apresentacoes']>(
-        'SELECT id, apresentacao, unidade, preco_padrao_centavos AS precoUnitarioCentavos FROM apresentacoes WHERE id = ?', [item.apresentacaoId],
+        `SELECT id, apresentacao, unidade, preco_padrao_centavos AS precoUnitarioCentavos
+         FROM apresentacoes WHERE id = ? AND NOT uso_interno`, [item.apresentacaoId],
       );
       if (!apresentacao || (apresentacao.unidade !== 'kg' && item.quantidade.includes('.'))) {
         await conexao.rollback();
@@ -70,17 +73,22 @@ export async function registrarPedido(
   }
 }
 
-export async function confirmarPedidoCampo(db: Pool, numero: number, usuarioId: number, agora: Date): Promise<boolean> {
-  const atualizado = await db.query<{ affectedRows: number }>(
-    `UPDATE pedidos SET aguarda_confirmacao = FALSE, confirmado_em = ?, confirmado_por = ?
-     WHERE numero = ? AND origem = 'campo' AND aguarda_confirmacao`,
-    [agora.toISOString(), usuarioId, numero],
-  );
-  if (atualizado.affectedRows) return true;
-  const [pedido] = await db.query<{ numero: number }[]>(
-    "SELECT numero FROM pedidos WHERE numero = ? AND origem = 'campo'", [numero],
-  );
-  return Boolean(pedido);
+export async function confirmarPedidoCampo(
+  db: Pool, numero: number, usuario: Usuario, agora: () => Date,
+): Promise<'confirmado' | 'pedido' | 'autoria'> {
+  return transacao(db, async (c) => {
+    await bloquearGestaoDeAcessos(c);
+    const [pedido] = await c.query<{ autorId: number; pendente: number }[]>(`SELECT usuario_id AS autorId,
+      aguarda_confirmacao AS pendente FROM pedidos WHERE numero = ? AND origem = 'campo' FOR UPDATE`, [numero]);
+    if (!pedido) return 'pedido';
+    if (!pedido.pendente) return 'confirmado';
+    const decisao = await decidirAprovacao(c, pedido.autorId, usuario.id);
+    if (!decisao.permitida) return 'autoria';
+    await c.query(`UPDATE pedidos SET aguarda_confirmacao = FALSE, confirmado_em = ?, confirmado_por = ?,
+      confirmado_nome = ?, motivo_confirmacao = ? WHERE numero = ?`,
+    [agora().toISOString(), usuario.id, usuario.nome, decisao.motivo, numero]);
+    return 'confirmado';
+  });
 }
 
 type SituacaoRow = { aguardaConfirmacao: number };
@@ -95,16 +103,19 @@ export async function listarPedidos(db: Pool, antesDe?: number): Promise<{
   pedidos: PedidoFila[];
   proximoAntesDe: number | null;
 }> {
-  const pagina = await db.query<(PedidoRow & { correcaoPendente: number })[]>(
+  const pagina = await db.query<(PedidoRow & { correcaoPendente: number; autorId: number | null; autor: string | null;
+    quando: string | null; motivo: string | null })[]>(
     `SELECT ${colunasPedido},
+     confirmado_por AS autorId, confirmado_em AS quando, motivo_confirmacao AS motivo,
+     COALESCE(confirmado_nome, (SELECT nome FROM usuarios WHERE id = pedidos.confirmado_por)) AS autor,
      (EXISTS(SELECT 1 FROM correcoes_pedido c WHERE c.pedido_numero = pedidos.numero AND ${condicaoCorrecaoPendente})
        AND NOT EXISTS(SELECT 1 FROM saidas_estoque s WHERE s.pedido_numero = pedidos.numero)) AS correcaoPendente
      FROM pedidos ${antesDe === undefined ? '' : 'WHERE numero < ?'} ORDER BY numero DESC LIMIT 51`,
     antesDe === undefined ? [] : [antesDe],
   );
   const rows = pagina.slice(0, 50);
-  const pedidos = (await carregarItens(db, rows)).map(({ correcaoPendente, ...pedido }) => ({
-    ...pedido, correcaoPendente: Boolean(correcaoPendente),
+  const pedidos = (await carregarItens(db, rows)).map(({ correcaoPendente, autorId, autor, quando, motivo, ...pedido }) => ({
+    ...pedido, correcaoPendente: Boolean(correcaoPendente), confirmacao: autorId && autor && quando ? { autorId, autor, quando, motivo } : null,
   }));
   return { pedidos, proximoAntesDe: pagina.length > rows.length ? rows.at(-1)?.numero ?? null : null };
 }
@@ -163,7 +174,7 @@ export async function listarCadastros(db: Pool): Promise<Cadastros> {
   const [clientes, apresentacoes] = await Promise.all([
     db.query<Cadastros['clientes']>('SELECT id, nome FROM clientes ORDER BY nome'),
     db.query<Cadastros['apresentacoes']>(`SELECT id, apresentacao, unidade,
-      preco_padrao_centavos AS precoUnitarioCentavos FROM apresentacoes ORDER BY apresentacao`),
+      preco_padrao_centavos AS precoUnitarioCentavos FROM apresentacoes WHERE NOT uso_interno ORDER BY apresentacao`),
   ]);
   return { clientes, apresentacoes };
 }

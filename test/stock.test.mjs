@@ -44,7 +44,8 @@ test('estoque recebe por lote, preserva histórico e separa o saldo vencido', as
   async function entrar(perfil, canal = 'web') {
     const login = `${perfil}.${sufixo}`;
     const nome = `Operador fictício (${perfil})`;
-    await db.query('INSERT INTO usuarios (nome, login, perfil, senha_hash) VALUES (?, ?, ?, ?)', [nome, login, perfil, hash]);
+    const { insertId } = await db.query('INSERT INTO usuarios (nome, login, senha_hash) VALUES (?, ?, ?)', [nome, login, hash]);
+    await db.query('INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (?, ?)', [insertId, perfil]);
     const sessao = await request(`/sessao/${canal}`, { body: { login, senha } });
     assert.equal(sessao.status, 200);
     return canal === 'web' ? { cookie: sessao.headers.get('set-cookie').split(';', 1)[0] } : {

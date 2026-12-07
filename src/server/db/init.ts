@@ -1,13 +1,16 @@
 import { pathToFileURL } from 'node:url';
 import type { Pool } from 'mariadb';
 import { openDb } from './config.js';
+import { migrarFracionamento } from './fracionamento.js';
+import { migrarMateriais } from './materiais.js';
+import { migrarRotas } from './rotas.js';
+import { migrarPerfisDoPiloto } from './perfis.js';
 
 const tables = [
   `CREATE TABLE IF NOT EXISTS usuarios (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(120) NOT NULL,
     login VARCHAR(60) NOT NULL UNIQUE,
-    perfil ENUM('administrador', 'gerente', 'estoque', 'balcao', 'vendedor') NOT NULL,
     senha_hash VARCHAR(192) NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS sessoes (
@@ -245,11 +248,21 @@ export async function vincularApresentacoesLegadas(db: Pool): Promise<void> {
 export async function initDb(db: Pool): Promise<void> {
   for (const table of tables) await db.query(table);
   await db.query('ALTER TABLE produtos ADD COLUMN IF NOT EXISTS versao INT UNSIGNED NOT NULL DEFAULT 0');
+  await db.query('ALTER TABLE apresentacoes ADD COLUMN IF NOT EXISTS estoque_minimo DECIMAL(15,3) UNSIGNED NOT NULL DEFAULT 0');
   await db.query(`ALTER TABLE pedidos
     ADD COLUMN IF NOT EXISTS aguarda_confirmacao BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS confirmado_em VARCHAR(35) NULL,
-    ADD COLUMN IF NOT EXISTS confirmado_por INT UNSIGNED NULL REFERENCES usuarios(id)`);
+    ADD COLUMN IF NOT EXISTS confirmado_por INT UNSIGNED NULL REFERENCES usuarios(id),
+    ADD COLUMN IF NOT EXISTS confirmado_nome VARCHAR(120) NULL,
+    ADD COLUMN IF NOT EXISTS motivo_confirmacao VARCHAR(120) NULL`);
+  await db.query(`ALTER TABLE correcoes_pedido
+    ADD COLUMN IF NOT EXISTS solicitante_id INT UNSIGNED NULL REFERENCES usuarios(id),
+    ADD COLUMN IF NOT EXISTS motivo_autorizacao VARCHAR(120) NULL`);
   await vincularApresentacoesLegadas(db);
+  await migrarPerfisDoPiloto(db);
+  await migrarMateriais(db);
+  await migrarFracionamento(db);
+  await migrarRotas(db);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -31,9 +31,9 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
-  function request(path, { body, cookie, token } = {}) {
+  function request(path, { body, cookie, token, method = body === undefined ? 'GET' : 'POST' } = {}) {
     return fetch(base + path, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       headers: {
         ...(cookie && { Cookie: cookie }),
         ...(token && { Authorization: `Bearer ${token}` }),
@@ -44,8 +44,9 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
   }
   async function entrar(perfil, canal = 'web') {
     const login = `${perfil}.${sufixo}`;
-    await db.query('INSERT INTO usuarios (nome, login, perfil, senha_hash) VALUES (?, ?, ?, ?)',
-      [`Operador fictício (${perfil})`, login, perfil, hash]);
+    const { insertId } = await db.query('INSERT INTO usuarios (nome, login, senha_hash) VALUES (?, ?, ?)',
+      [`Operador fictício (${perfil})`, login, hash]);
+    await db.query('INSERT INTO usuarios_perfis (usuario_id, perfil_codigo) VALUES (?, ?)', [insertId, perfil]);
     const sessao = await request(`/sessao/${canal}`, { body: { login, senha } });
     assert.equal(sessao.status, 200);
     return canal === 'web' ? { cookie: sessao.headers.get('set-cookie').split(';', 1)[0] } : {
@@ -452,6 +453,20 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
       [peso, insertId, caixa, insertId]);
 
     const rotaFaltas = '/estoque/faltas-para-despacho';
+    const rotaProducao = '/producao/demanda';
+    const producao = await entrar('producao');
+    assert.equal((await request(rotaProducao, producao)).status, 200);
+    assert.equal((await request(rotaProducao)).status, 401);
+    assert.equal((await request(rotaProducao, operador)).status, 403);
+    assert.equal((await request(rotaProducao, vendedor)).status, 403);
+    assert.equal((await request('/pedidos', producao)).status, 403);
+    assert.equal((await request('/produtos', producao)).status, 403);
+    async function demandas() {
+      const resposta = await request(rotaProducao, producao);
+      assert.equal(resposta.status, 200);
+      const { apresentacoes } = await resposta.json();
+      return apresentacoes.filter(({ apresentacaoId }) => apresentacaoId === peso || apresentacaoId === caixa);
+    }
     assert.equal((await request(rotaFaltas)).status, 401);
     assert.equal((await request(rotaFaltas, balcao)).status, 403);
     assert.equal((await request(rotaFaltas, vendedor)).status, 403);
@@ -474,6 +489,11 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
       { codigo: 'VENCIDO', validade: '2026-12-11', quantidade: '99' },
     ]);
     assert.deepEqual(await faltas(), aviso('18.000', '12.000', '6.000'));
+    assert.deepEqual(await demandas(), [
+      { ...aviso('18.000', '12.000', '6.000')[0], estoqueMinimo: '0.000', noMinimo: false },
+      { apresentacaoId: caixa, produto, apresentacao: 'Caixa', unidade: 'caixa',
+        pendente: '1', disponivel: '42', falta: '0', estoqueMinimo: '0', noMinimo: false },
+    ]);
     assert.equal((await saldo(peso)).totalDisponivel, '12.000', 'Consultar a falta não reserva estoque');
 
     const [vigente] = (await consultar(pedidoCampo)).itens[0].lotes;
@@ -481,6 +501,7 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
     assert.equal(saiu.status, 201);
     const { numero: remessa } = await saiu.json();
     assert.deepEqual(await faltas(), aviso('12.750', '6.750', '6.000'));
+    assert.equal((await demandas()).find(({ apresentacaoId }) => apresentacaoId === peso).pendente, '12.750');
 
     const cancelar = await request(`/pedidos/${pedidoCampo}/cancelamentos`, { ...gerente, body: {
       cancelamentoId: randomUUID(), motivo: 'O cliente dispensou parte do saldo',
@@ -488,6 +509,7 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
     } });
     assert.equal(cancelar.status, 201);
     assert.deepEqual(await faltas(), aviso('11.625', '6.750', '4.875'));
+    assert.equal((await demandas()).find(({ apresentacaoId }) => apresentacaoId === peso).pendente, '11.625');
 
     const recebeu = await entregar(pedidoCampo, remessa, corpoEntrega([
       qtd(peso, '5.000', '0.250', { motivo: 'Embalagem avariada', repor: true }),
@@ -496,8 +518,27 @@ test('saída parcial e recebimento por remessa mantêm estoque e pendências sep
     assert.deepEqual(await faltas(), aviso('11.875', '6.750', '5.125'));
     await receber(peso, [{ codigo: 'GR02', validade: '2026-12-20', quantidade: '5.125' }]);
     assert.deepEqual(await faltas(), []);
+    assert.deepEqual((await demandas()).find(({ apresentacaoId }) => apresentacaoId === peso),
+      { ...aviso('11.875', '11.875', '0.000')[0], estoqueMinimo: '0.000', noMinimo: false });
 
     agora = '2026-12-13T03:00:00.000Z';
     assert.deepEqual(await faltas(), aviso('11.875', '5.125', '6.750'));
+
+    const admin = await entrar('administrador');
+    const editar = (acesso, apresentacoes) => request(`/produtos/${insertId}`, {
+      ...acesso, method: 'PATCH', body: { versao: 0, nome: produto, apresentacoes },
+    });
+    const limites = [{ id: peso, estoqueMinimo: '5.125' }, { id: caixa, estoqueMinimo: '43' }];
+    assert.equal((await editar(producao, limites)).status, 403);
+    assert.equal((await editar(admin, [{ id: caixa, estoqueMinimo: '0.5' }])).status, 422);
+    assert.equal((await editar(admin, limites)).status, 204);
+    await initDb(db);
+    assert.deepEqual(await demandas(), [
+      { ...aviso('11.875', '5.125', '6.750')[0], estoqueMinimo: '5.125', noMinimo: true },
+      { apresentacaoId: caixa, produto, apresentacao: 'Caixa', unidade: 'caixa',
+        pendente: '1', disponivel: '42', falta: '0', estoqueMinimo: '43', noMinimo: true },
+    ]);
+    await receber(peso, [{ codigo: 'GR02', validade: '2026-12-20', quantidade: '0.001' }]);
+    assert.equal((await demandas()).find(({ apresentacaoId }) => apresentacaoId === peso).noMinimo, false);
   });
 });

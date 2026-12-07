@@ -1,5 +1,19 @@
 # Casa das Amêndoas
 
+## Rotas da frota própria
+
+Em 02/12/2026, Ismael [confirmou a regra da ADM #65](https://github.com/ismaelsouza/amendoas-adm/issues/65#issuecomment-7343281304), registrada na [spec #55](https://github.com/ismaelsouza/amendoas-adm/issues/55). Cada atribuição planejada vale para uma saída e não reserva estoque. A Logística pode trocar o entregador até a confirmação da saída física. A confirmação fixa o vínculo com a remessa e bloqueia alterações. Uma saída parcial deixa o saldo disponível para outro planejamento. Agrupamento de pedidos e ordem de paradas seguem fora deste recorte.
+
+A [ADM #66](https://github.com/ismaelsouza/amendoas-adm/issues/66) usa o recebimento existente por remessa. A conta de Entregador registra apenas a remessa de frota própria que lhe foi atribuída e que já saiu. A confirmação preserva a autoria e a data. O reenvio recupera o registro original, e uma confirmação concorrente pelo ADM ou app não o sobrescreve. Recusar não devolve mercadoria ao estoque. O vendedor continua consultando o recebimento no acompanhamento do pedido.
+
+Em 02/12/2026, Ismael autorizou nesta conversa o primeiro recorte móvel em DSV. Na PWA, o Entregador usa internet para consultar as próprias rotas, abrir o mapa e conferir o recebimento. A mesma sessão permite alternar entre Vendas e Entregas conforme as permissões. O acesso offline do Vendedor continua vigente. O APK e outras rotinas administrativas ficam fora deste recorte. O login da API informa as áreas sem alterar o campo de perfil do app publicado. [Decisão ADM #50](https://github.com/ismaelsouza/amendoas-adm/issues/50#issuecomment-7354098682) · [App #15](https://github.com/ismaelsouza/amendoas-app/issues/15) · [App #16](https://github.com/ismaelsouza/amendoas-app/issues/16)
+
+## Produção no MVP 2
+
+A [spec ADM #56](https://github.com/ismaelsouza/amendoas-adm/issues/56) reúne as decisões confirmadas para **Demanda e saldos**, **Materiais** e **Fracionamentos**. Em 02/12/2026, Ismael autorizou a implementação das ADMs [#63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e [#64](https://github.com/ismaelsouza/amendoas-adm/issues/64) em DSV. O Administrador identifica os materiais em Produtos. Estoque reaproveita o saldo do depósito e conta separadamente o que já está na Produção. A solicitação só movimenta a quantidade que Estoque confirma como entregue. O fracionamento baixa o granel da Produção por lote, incluindo a perda informada, e conserva o código da etiqueta. A chefia encaminha o lançamento. Estoque confirma a quantidade apta dentro da validade antes de liberá-la para despacho.
+
+Os resultados da publicação ficam nas duas Issues e no Essentials privado.
+
 ## Estado em 30/11/2026
 
 A primeira miniversão foi aceita em HML. A rodada cobriu o pedido offline, a fila comum, o estoque por lote, o despacho, a entrega e a devolução. A validação do novo layout da PWA em Android e iPhone físicos ainda está pendente.
@@ -26,6 +40,20 @@ Em 30/11/2026, após relatar que a PWA exibia **Confirmado** ao receber o númer
 Ismael autorizou publicar primeiro em DSV e depois em HML, com a API compatível antes da PWA em cada ambiente. O cliente validará a versão de HML.
 
 Em 01/12/2026, Ismael pediu nesta conversa uma tarja amarela no topo do ADM e da PWA de homologação, no mesmo formato da tarja de desenvolvimento. O texto **Ambiente de homologação (HML)** identifica o ambiente nos endereços atuais e legados. O aviso de DSV mantém a cor e o texto existentes, e produção não exibe tarja. [ADM #11](https://github.com/ismaelsouza/amendoas-adm/issues/11)
+
+## Acessos do MVP 2
+
+A [ADM #57](https://github.com/ismaelsouza/amendoas-adm/issues/57#issuecomment-7325160693) migrou as contas do piloto para atribuições de perfil e preservou as credenciais e os vínculos. A [matriz aprovada por Ismael em 01/12/2026](https://github.com/ismaelsouza/amendoas-adm/issues/45#issuecomment-7320203178) substitui o perfil único do piloto. A [ADM #58](https://github.com/ismaelsouza/amendoas-adm/issues/58) aplica o acúmulo no mesmo canal às rotinas atuais. Balcão + Estoque pode registrar a venda e confirmar a saída, sem autorizar pedidos de campo. A API verifica as atribuições vigentes e o ADM mostra os módulos permitidos. Só o Administrador altera atribuições, sempre com registro de autor, data e mudança. Quando o acesso administrativo é retirado, ainda há uma conta administrativa ativa.
+
+A pedido de Ismael, as entregas [ADM #59](https://github.com/ismaelsouza/amendoas-adm/issues/59), [#60](https://github.com/ismaelsouza/amendoas-adm/issues/60) e [#61](https://github.com/ismaelsouza/amendoas-adm/issues/61) completam a [spec de contas](https://github.com/ismaelsouza/amendoas-adm/issues/54). O Administrador pode personalizar perfis com as ações publicadas, revisar os vínculos antes de desativar ou reativar e atribuir perfis do ADM e do app à mesma conta. A #61 substitui o limite de um canal por conta da #58; as sessões permanecem separadas. Confirmação de campo e aprovação de correção usam a autoria e a quantidade de administradores ativos no momento da ação. A exceção do único Administrador fica no histórico.
+
+## Produção do MVP 2
+
+Em 02/12/2026, Ismael [definiu na ADM #62](https://github.com/ismaelsouza/amendoas-adm/issues/62#issuecomment-7332448379) que o cadastro de Produtos guarda o mínimo vigente, com zero como padrão e alerta quando o saldo é igual ou inferior ao mínimo. Cada apresentação tem seu mínimo na unidade do próprio saldo. O cálculo automático fica para outra entrega. **Produção → Demanda e saldos** usa a mesma base de cálculo de **Falta para despacho** e mostra também o que já está coberto, sem consultar a fila comercial.
+
+Na mesma conversa, Ismael liberou a [ADM #63](https://github.com/ismaelsouza/amendoas-adm/issues/63) e a [ADM #64](https://github.com/ismaelsouza/amendoas-adm/issues/64) para DSV. A [spec ADM #56](https://github.com/ismaelsouza/amendoas-adm/issues/56) registra o cadastro, a contagem inicial e a transferência para Produção antes do consumo no fracionamento. A [ADM #65](https://github.com/ismaelsouza/amendoas-adm/issues/65) aguarda a definição de atribuição de rotas.
+
+Antes de promover a HML, confira os privilégios de migração, o backup e a compatibilidade da imagem de contingência descrita no [README](README.md).
 
 <details>
 <summary>Registro histórico de 24/11/2026</summary>

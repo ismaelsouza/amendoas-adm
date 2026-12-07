@@ -57,7 +57,7 @@ function FormularioProduto({ chave, aoSalvar, aoCancelar }: {
       apresentacao: lerApresentacao(campos),
     });
     if (!dados.success) {
-      setErro('Confira os nomes, a unidade e o preço em reais. Use até duas casas decimais.');
+      setErro('Confira nome, unidade, preço e estoque mínimo. Só o mínimo em kg aceita até três casas decimais.');
       return;
     }
     setSalvando(true);
@@ -196,7 +196,7 @@ export function Produtos({ usuarioId }: { usuarioId: number }) {
   }
 
   return <>
-    <CabecalhoPagina titulo="Produtos" descricao="Cadastre produtos, fotos e preços padrão por apresentação." tituloRef={titulo}
+    <CabecalhoPagina titulo="Produtos" descricao="Cadastre produtos, fotos, preços e estoque mínimo por apresentação." tituloRef={titulo}
       acoes={<button ref={botaoNovo} type="button" aria-expanded={mostraFormulario} disabled={emEdicao !== undefined} onClick={() => {
         setMensagem('');
         setMostraFormulario(true);
