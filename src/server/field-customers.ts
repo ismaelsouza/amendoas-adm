@@ -3,7 +3,7 @@ import type { CadastrosPendentes, ClientePendente, NovoClienteCampo } from '../c
 import type { Usuario } from '../contracts/pilot.js';
 import { listarApresentacoesDeCampo } from './field-catalog.js';
 import type { CatalogoCliente } from './field-catalog.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 
 export async function cadastrarClienteCampo(
   db: Pool, vendedor: Usuario, dados: NovoClienteCampo, agora: Date,

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
 import type { Usuario } from '../contracts/pilot.js';
 import type { Devolucao, Devolucoes } from '../contracts/returns.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 import { formatar, milesimos } from './quantities.js';
 import { dataLocal } from './stock.js';
 

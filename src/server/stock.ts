@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection } from 'mariadb';
 import type { Usuario } from '../contracts/pilot.js';
 import type { ApresentacoesEstoque, DetalheEntrada, EntradaEstoque, SaldosEstoque } from '../contracts/stock.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 
 type Apresentacao = ApresentacoesEstoque['apresentacoes'][number];
 type Confirmacao = { numero: number; entradaId: string };

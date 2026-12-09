@@ -4,7 +4,7 @@ import type {
   ContagemMaterial, EntregarMateriais, Materiais, SolicitarMateriais, SolicitacoesMateriais,
 } from '../contracts/materiais.js';
 import type { Usuario } from '../contracts/pilot.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 import { transacao } from './perfis.js';
 import { formatar, milesimos } from './quantities.js';
 import { dataLocal } from './stock.js';
