@@ -6,7 +6,7 @@ import type {
 import type { Usuario } from '../contracts/pilot.js';
 import { assinaturaOperacao, repeticao } from './materiais.js';
 import type { RegistroMaterial } from './materiais.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 import { transacao } from './perfis.js';
 import { formatar, milesimos } from './quantities.js';
 import { dataLocal, gravarEntrada } from './stock.js';

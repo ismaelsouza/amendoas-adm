@@ -4,7 +4,7 @@ import { minimoCompativel } from '../contracts/catalogo.js';
 import type { CatalogoProdutos, ConsultaProdutos, EditarProduto, NovoProduto, Produto } from '../contracts/catalogo.js';
 import { salvarFoto } from './fotos-produto.js';
 import type { FotoProduto } from './fotos-produto.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 import { formatar, milesimos } from './quantities.js';
 
 type Apresentacao = Produto['apresentacoes'][number];

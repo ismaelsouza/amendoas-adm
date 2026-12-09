@@ -6,7 +6,7 @@ import { enderecoEntregaSchema, enderecoSupermercadoSchema, formatarDestino } fr
 import type { CriarRota, DetalheRota, EditarRota, EnderecoEntrega, Entregadores, RotaApp, RotasPedido } from '../contracts/rotas.js';
 import { consultarRecebimentoDaRota } from './delivery.js';
 import { lerItensParaDespacho, pedidosComSaldoPendenteSql, pendenteDeDespacho } from './dispatch-balance.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 import { transacao } from './perfis.js';
 import { formatar, milesimos } from './quantities.js';
 import { dataLocal } from './stock.js';

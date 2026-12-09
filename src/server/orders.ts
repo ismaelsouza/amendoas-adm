@@ -3,6 +3,7 @@ import type { Pool } from 'mariadb';
 import type { Cadastros, Pedido, PedidoFila, Usuario, Venda } from '../contracts/pilot.js';
 import { decidirAprovacao } from './autoria.js';
 import { condicaoCorrecaoPendente } from './corrections.js';
+import { isDuplicate } from './db/errors.js';
 import { bloquearGestaoDeAcessos, transacao } from './perfis.js';
 
 type Origem = Pedido['origem'];
@@ -177,8 +178,4 @@ export async function listarCadastros(db: Pool): Promise<Cadastros> {
       preco_padrao_centavos AS precoUnitarioCentavos FROM apresentacoes WHERE NOT uso_interno ORDER BY apresentacao`),
   ]);
   return { clientes, apresentacoes };
-}
-
-export function isDuplicate(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ER_DUP_ENTRY';
 }

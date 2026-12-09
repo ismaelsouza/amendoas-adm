@@ -5,7 +5,7 @@ import { permite } from '../contracts/acesso.js';
 import type { UsuarioComPerfis } from '../contracts/pilot.js';
 import { consultarCancelamentos } from './cancellations.js';
 import { pendenteDeDespacho } from './dispatch-balance.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 import { formatar, milesimos } from './quantities.js';
 
 type Remessa = Entregas['remessas'][number];

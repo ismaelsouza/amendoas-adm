@@ -4,7 +4,7 @@ import type { Expedicao, SaidaEstoque } from '../contracts/dispatch.js';
 import type { Usuario } from '../contracts/pilot.js';
 import { lerItensParaDespacho, pendenteDeDespacho } from './dispatch-balance.js';
 import type { ItemPedido } from './dispatch-balance.js';
-import { isDuplicate } from './orders.js';
+import { isDuplicate } from './db/errors.js';
 import { formatar, milesimos } from './quantities.js';
 import { consultarRotaPlanejada, vincularRotaARemessa } from './rotas.js';
 import { dataLocal } from './stock.js';
